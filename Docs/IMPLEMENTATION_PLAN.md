@@ -1378,6 +1378,7 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 
 **Open decisions:**
 
+- **POS discount vs recorded cost (decided 2026-12-01; implemented on branch).** Spec §9.7: known recorded-cost unit floor is exact cost (qty: ceil of WAC share ÷ qty); stricter of permission/device-minimum and that floor; employees hard-blocked; owner may go below only with explicit confirm (`below_floor_confirmed`); unknown cost → permission floor only; no cost/margin amounts on POS. Enforced in `DiscountAuthority`, `ReviewCheckout`, payment start, and finalize revalidation via `RecordedUnitCost`.
 - **Employee dashboards.** Whether employees get a dashboard, such as their own sales today. Batches 1–7 are owner-only for these overview screens.
 - **Daily operating reports.** Batches 1–7 are slices of "exact reports required for daily operations", not the final set.
 - **Network margin attribution.** Network-linked sales remain wholly excluded until Omar approves inter-branch attribution.

@@ -436,6 +436,7 @@ return [
         'final_price' => 'Final unit price (TRY)',
         'reason' => 'Reason (required)',
         'apply' => 'Apply discount',
+        'below_cost_confirm' => 'This price is below the recorded cost. Confirm to sell below cost. The cost amount is not shown here.',
         'limits' => [
             'owner' => 'Owner price change: any price below the list price.',
             'percentage' => 'Your discount limit for this item.',
@@ -691,6 +692,7 @@ return [
         'discount_not_allowed' => 'You are not allowed to give discounts. Ask the owner.',
         'discount_above_list' => 'A discount must lower the price. Enter a final unit price below :list TRY, or leave it empty for no discount.',
         'discount_below_limit' => ':price TRY is below your limit. The lowest allowed unit price is :lowest TRY.',
+        'discount_below_cost_confirm' => 'This price is below the recorded cost. Tick the confirmation to apply it, or enter a higher unit price.',
         'discount_changed' => 'The discount on :name is no longer within the allowed limit. Change or remove it, then review again.',
         'review_again_before_payment' => 'Prices or discount limits changed since review. Nothing was charged. Edit the cart and review again.',
         'minimum_needs_price' => 'Set a selling price before a minimum price.',

@@ -37,7 +37,10 @@ final class DeviceSaleCost
      *     facts: list<array<string, mixed>>
      * }
      */
-    public static function snapshot(InventoryUnit $lockedUnit): array
+    /**
+     * @param  bool  $forUpdate  Lock cost rows when freezing a sale; leave false for read-only floors.
+     */
+    public static function snapshot(InventoryUnit $lockedUnit, bool $forUpdate = true): array
     {
         $facts = [];
         $includedMinor = 0;
@@ -89,12 +92,16 @@ final class DeviceSaleCost
             $includedMinor += $acquisition->unitCostMinor();
         }
 
-        /** @var Collection<int, DeviceCostEntry> $entries */
-        $entries = DeviceCostEntry::query()
+        $entriesQuery = DeviceCostEntry::query()
             ->where('inventory_unit_id', $lockedUnit->id)
-            ->orderBy('id')
-            ->lockForUpdate()
-            ->get();
+            ->orderBy('id');
+
+        if ($forUpdate) {
+            $entriesQuery->lockForUpdate();
+        }
+
+        /** @var Collection<int, DeviceCostEntry> $entries */
+        $entries = $entriesQuery->get();
 
         // Highest entry id seen at sale — laterActivity uses this instead of timestamps.
         $entryCursorId = $entries->max(fn (DeviceCostEntry $entry): int => (int) $entry->id);

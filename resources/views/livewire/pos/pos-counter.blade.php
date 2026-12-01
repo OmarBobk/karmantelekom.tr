@@ -842,6 +842,16 @@
                     <textarea id="pos-discount-reason" dir="auto" rows="2" maxlength="500" wire:model="discountReason" @error('discountReason') aria-invalid="true" aria-describedby="pos-discount-reason-error" @enderror class="{{ $inputClass }} mt-1"></textarea>
                     @error('discountReason') <p id="pos-discount-reason-error" class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
                 </div>
+
+                @if ($discountNeedsBelowCostConfirm || $discountConfirmBelowCost)
+                    <div class="rounded-lg border border-amber-200 bg-amber-50 p-3">
+                        <label for="pos-discount-below-cost" class="flex items-start gap-2 text-sm text-amber-950">
+                            <input id="pos-discount-below-cost" type="checkbox" wire:model="discountConfirmBelowCost" class="mt-1 rounded border-amber-400 text-amber-800 focus:ring-amber-600">
+                            <span>{{ __('pos.discount.below_cost_confirm') }}</span>
+                        </label>
+                    </div>
+                @endif
+
                 <button type="submit" wire:loading.attr="disabled" wire:target="applyDiscount" class="{{ $primaryButton }} w-full">{{ __('pos.discount.apply') }}</button>
             </form>
         </x-operations.dialog>

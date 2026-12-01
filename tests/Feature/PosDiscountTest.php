@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Actions\Inventory\DeclareQuantityCost;
 use App\Actions\Pos\DiscountAuthority;
 use App\Actions\Pos\SetUnitSellingPrice;
 use App\Actions\Stores\SetEmployeeDiscountGrant;
@@ -21,6 +22,7 @@ use App\Models\User;
 use Database\Seeders\OperationalStoreSetupSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\Test;
@@ -297,6 +299,96 @@ class PosDiscountTest extends TestCase
     private function grantDiscount(User $employee, string $percent): void
     {
         app(SetEmployeeDiscountGrant::class)($this->owner, $employee, $percent);
+    }
+
+    #[Test]
+    public function a_known_recorded_cost_floor_blocks_employee_discounts_below_cost_without_revealing_cost(): void
+    {
+        $this->cable->update(['selling_price' => '450.00']);
+        app(DeclareQuantityCost::class)(
+            $this->owner,
+            $this->store,
+            $this->cable,
+            10,
+            '2300.00',
+            'Known pool for discount floor',
+            (string) Str::uuid(),
+        );
+        $this->grantDiscount($this->cashier, '50');
+
+        $field = 'lines.d'.$this->cable->id.'.adjusted_price';
+        $refused = $this->validationErrors(fn () => $this->review(
+            $this->cashier,
+            $this->cableLine(1, ['adjusted_price' => '225', 'adjustment_reason' => 'Clearance']),
+        ));
+
+        $this->assertSame(
+            ['225,00 TRY is below your limit. The lowest allowed unit price is 230,00 TRY.'],
+            $refused[$field],
+        );
+        $this->assertStringNotContainsString('cost', strtolower(json_encode($refused)));
+
+        $attempt = $this->review(
+            $this->cashier,
+            $this->cableLine(1, ['adjusted_price' => '230', 'adjustment_reason' => 'Clearance']),
+        );
+
+        $this->assertSame(['450.00', '220.00', '230.00'], [$attempt->subtotal, $attempt->discount_total, $attempt->total]);
+        $this->assertSame(23000, $attempt->lines[0]['lowest_unit_price']);
+        $this->assertArrayNotHasKey('cost', $attempt->lines[0]);
+        $this->assertFalse($attempt->lines[0]['below_floor_confirmed']);
+    }
+
+    #[Test]
+    public function the_owner_may_sell_below_known_cost_only_after_confirming(): void
+    {
+        $this->cable->update(['selling_price' => '450.00']);
+        app(DeclareQuantityCost::class)(
+            $this->owner,
+            $this->store,
+            $this->cable,
+            10,
+            '2300.00',
+            'Known pool for owner override',
+            (string) Str::uuid(),
+        );
+
+        $field = 'lines.d'.$this->cable->id.'.adjusted_price';
+        $refused = $this->validationErrors(fn () => $this->review(
+            $this->owner,
+            $this->cableLine(1, ['adjusted_price' => '225', 'adjustment_reason' => 'Clearance']),
+        ));
+        $this->assertSame([__('pos.errors.discount_below_cost_confirm')], $refused[$field]);
+
+        $attempt = $this->review(
+            $this->owner,
+            $this->cableLine(1, [
+                'adjusted_price' => '225',
+                'adjustment_reason' => 'Clearance',
+                'below_floor_confirmed' => true,
+            ]),
+        );
+
+        $this->assertSame('225.00', $attempt->total);
+        $this->assertTrue($attempt->lines[0]['below_floor_confirmed']);
+        $this->assertSame(23000, $attempt->lines[0]['lowest_unit_price']);
+        $this->assertSame('225.00', $this->finalize($this->owner, $attempt, '225')->total);
+    }
+
+    #[Test]
+    public function unknown_recorded_cost_keeps_the_permission_floor_only(): void
+    {
+        $this->cable->update(['selling_price' => '450.00']);
+        $this->grantDiscount($this->cashier, '50');
+
+        $attempt = $this->review(
+            $this->cashier,
+            $this->cableLine(1, ['adjusted_price' => '225', 'adjustment_reason' => 'Bundle']),
+        );
+
+        $this->assertSame('225.00', $attempt->total);
+        $this->assertSame(22500, $attempt->lines[0]['lowest_unit_price']);
+        $this->assertFalse($attempt->lines[0]['below_floor_confirmed']);
     }
 
     private function assertDiscountChanged(CheckoutAttempt $attempt): void
