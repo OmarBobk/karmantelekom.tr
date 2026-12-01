@@ -555,6 +555,14 @@ Cursor must not invent refund eligibility, restocking rules, financial adjustmen
 
 These workflows must preserve the original sale and create traceable corrective records.
 
+### 9.7 POS discount floor vs recorded cost (decided 2026-12-01)
+
+- **Approved floor amount.** When a line has a **known** recorded unit cost in the same sense used for sale-time margin snapshots (§15.2F), the lowest allowed discounted unit price is **exactly that recorded cost**. Example: cost 230, list 450 → 230 is allowed; 229.99 and 225 are refused. The floor is not cost plus a margin cushion. For a quantity line, the unit floor is the ceiling of (attributable known pool share for the line quantity ÷ line quantity), matching the sale-time WAC share.
+- **Interaction with existing limits.** The effective floor is the stricter of the current permission floor (owner / percentage grant / device minimum) and the known recorded-cost floor.
+- **Owner override.** Employees cannot go below a known recorded-cost floor. The owner may, only after an explicit confirm on the discount action / review input. Confirm does not reveal the cost amount.
+- **Unknown cost.** When recorded cost is unknown or not TRY-known, only the existing permission / device-minimum floor applies (unknown never becomes a fake zero cost).
+- **Cost visibility.** No cost or margin figures on POS (including the owner counter), receipts, public pages, or existing CSVs. The dialog may raise the unlabeled “lowest allowed unit price” when the cost floor binds; it must not label or display a cost/margin amount.
+
 ---
 
 ## 10. Customers and Customer Debts

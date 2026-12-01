@@ -6,11 +6,13 @@ namespace App\Actions\Pos;
 
 use App\Actions\Network\ReservationGuard;
 use App\Actions\Storefront\BranchOrderHolds;
+use App\Enums\TrackingMode;
 use App\Exceptions\Purchasing\InvalidAmountException;
 use App\Models\CheckoutAttempt;
 use App\Models\ProductDefinition;
 use App\Models\Store;
 use App\Models\User;
+use App\Services\Inventory\RecordedUnitCost;
 use App\Services\Purchasing\LocalizedMoney;
 use App\Services\Purchasing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -141,8 +143,10 @@ class StartTerminalPayment
         /** @var list<array<string, mixed>> $lines */
         $lines = $attempt->lines;
         $store = $attempt->store;
-        $definitions = ProductDefinition::query()->whereKey(array_map(fn (array $line): int => (int) $line['definition_id'], $lines))->get()->keyBy('id');
+        $definitionIds = array_map(fn (array $line): int => (int) $line['definition_id'], $lines);
+        $definitions = ProductDefinition::query()->whereKey($definitionIds)->get()->keyBy('id');
         $units = $store->units()->whereKey(array_filter(array_map(fn (array $line): ?int => $line['unit_id'] === null ? null : (int) $line['unit_id'], $lines)))->get()->keyBy('id');
+        $balances = $store->inventoryBalances()->whereIn('product_definition_id', $definitionIds)->get()->keyBy('product_definition_id');
         $authority = DiscountAuthority::for($actor, $store);
         $errors = [];
 
@@ -156,8 +160,17 @@ class StartTerminalPayment
 
             if ($definition === null || (! $agreedPrice && SellingPrice::listPriceMinor($definition, $unit) !== $listPrice)) {
                 $errors["lines.{$line['key']}.price"] = __('pos.errors.price_changed', ['name' => $line['name']]);
-            } elseif ($unitPrice < $listPrice && $authority->refusal($listPrice, $unitPrice, $unit) !== null) {
-                $errors["lines.{$line['key']}.adjusted_price"] = __('pos.errors.discount_changed', ['name' => $line['name']]);
+            } elseif ($unitPrice < $listPrice) {
+                $costFloor = RecordedUnitCost::knownUnitFloorMinor(
+                    $definition->tracking_mode === TrackingMode::QUANTITY ? $balances->get($definition->id) : null,
+                    $unit,
+                    (int) $line['quantity'],
+                );
+                $allowBelowCost = $authority->isOwner && filter_var($line['below_floor_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                if ($authority->refusal($listPrice, $unitPrice, $unit, $costFloor, $allowBelowCost) !== null) {
+                    $errors["lines.{$line['key']}.adjusted_price"] = __('pos.errors.discount_changed', ['name' => $line['name']]);
+                }
             }
         }
 

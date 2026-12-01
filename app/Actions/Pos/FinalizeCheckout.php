@@ -41,6 +41,7 @@ use App\Models\User;
 use App\Services\Idempotency;
 use App\Services\Inventory\DeviceSaleCost;
 use App\Services\Inventory\QuantityCostPool;
+use App\Services\Inventory\RecordedUnitCost;
 use App\Services\Purchasing\LocalizedMoney;
 use App\Services\Purchasing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -504,9 +505,17 @@ class FinalizeCheckout
                 continue;
             }
 
-            if ($authority !== null && (int) $line['unit_price'] < (int) $line['list_unit_price']
-                && $authority->refusal((int) $line['list_unit_price'], (int) $line['unit_price'], $unit) !== null) {
-                $discountChanged["{$field}.adjusted_price"] = __('pos.errors.discount_changed', ['name' => $line['name']]);
+            if ($authority !== null && (int) $line['unit_price'] < (int) $line['list_unit_price']) {
+                $costFloor = RecordedUnitCost::knownUnitFloorMinor(
+                    $definition->tracking_mode === TrackingMode::QUANTITY ? $balances->get($definition->id) : null,
+                    $unit,
+                    (int) $line['quantity'],
+                );
+                $allowBelowCost = $authority->isOwner && filter_var($line['below_floor_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN);
+
+                if ($authority->refusal((int) $line['list_unit_price'], (int) $line['unit_price'], $unit, $costFloor, $allowBelowCost) !== null) {
+                    $discountChanged["{$field}.adjusted_price"] = __('pos.errors.discount_changed', ['name' => $line['name']]);
+                }
             }
         }
 

@@ -12,12 +12,14 @@ use App\Enums\TrackingMode;
 use App\Enums\UnitStatus;
 use App\Exceptions\Purchasing\InvalidAmountException;
 use App\Models\CheckoutAttempt;
+use App\Models\InventoryBalance;
 use App\Models\InventoryUnit;
 use App\Models\ProductDefinition;
 use App\Models\Store;
 use App\Models\StorefrontOrder;
 use App\Models\User;
 use App\Services\Idempotency;
+use App\Services\Inventory\RecordedUnitCost;
 use App\Services\Purchasing\LocalizedMoney;
 use App\Services\Purchasing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -237,12 +239,21 @@ class ReviewCheckout
     {
         $payload = [
             'store_id' => $store->id,
-            'lines' => array_map(fn (array $line): array => [
-                $line['key'], $line['definition_id'], $line['unit_id'], $line['unit_revision'],
-                $line['quantity'], $line['list_unit_price'], $line['unit_price'], $line['adjustment_reason'],
-                $line['discount_limit'] ?? null, $line['discount_basis_points'] ?? null,
-                $line['lowest_unit_price'] ?? null, $line['discounted_by'] ?? null,
-            ], $lines),
+            'lines' => array_map(function (array $line): array {
+                $fingerprint = [
+                    $line['key'], $line['definition_id'], $line['unit_id'], $line['unit_revision'],
+                    $line['quantity'], $line['list_unit_price'], $line['unit_price'], $line['adjustment_reason'],
+                    $line['discount_limit'] ?? null, $line['discount_basis_points'] ?? null,
+                    $line['lowest_unit_price'] ?? null, $line['discounted_by'] ?? null,
+                ];
+
+                // Only when true so ordinary discounts keep the pre-§9.7 hash shape.
+                if (! empty($line['below_floor_confirmed'])) {
+                    $fingerprint[] = true;
+                }
+
+                return $fingerprint;
+            }, $lines),
         ];
 
         if ($customerId !== null) {
@@ -290,7 +301,8 @@ class ReviewCheckout
         $definitions = ProductDefinition::query()->whereKey($definitionIds)->get()->keyBy('id');
         /** @var Collection<int, InventoryUnit> $units */
         $units = $store->units()->whereKey($unitIds)->with('identifiers')->get()->keyBy('id');
-        $stock = $store->inventoryBalances()->whereIn('product_definition_id', $definitionIds)->pluck('quantity', 'product_definition_id');
+        /** @var Collection<int, InventoryBalance> $balances */
+        $balances = $store->inventoryBalances()->whereIn('product_definition_id', $definitionIds)->get()->keyBy('product_definition_id');
         $held = BranchOrderHolds::heldQuantities($store->id, $definitionIds, $storefrontOrder?->id);
         $agreedPrices = $storefrontOrder === null ? [] : BranchOrderHolds::agreedPrices($storefrontOrder);
 
@@ -310,6 +322,7 @@ class ReviewCheckout
 
             $unit = null;
             $quantity = 1;
+            $balance = $balances->get($definition->id);
 
             if ($definition->tracking_mode === TrackingMode::QUANTITY) {
                 $quantity = filter_var($input['quantity'] ?? null, FILTER_VALIDATE_INT);
@@ -320,7 +333,7 @@ class ReviewCheckout
                     continue;
                 }
 
-                $sellable = (int) ($stock[$definition->id] ?? 0) - ($held[$definition->id] ?? 0);
+                $sellable = (int) ($balance?->quantity ?? 0) - ($held[$definition->id] ?? 0);
 
                 if ($sellable < $quantity) {
                     $errors["{$field}.quantity"] = __('pos.errors.insufficient_stock', ['available' => max(0, $sellable)]);
@@ -351,7 +364,15 @@ class ReviewCheckout
                 continue;
             }
 
-            [$unitPrice, $reason, $discount, $lineErrors] = $this->discount($input, $listPrice, $unit, $authority, $field);
+            $costFloor = RecordedUnitCost::knownUnitFloorMinor($unit === null ? $balance : null, $unit, $quantity);
+            [$unitPrice, $reason, $discount, $belowCostConfirmed, $lineErrors] = $this->discount(
+                $input,
+                $listPrice,
+                $unit,
+                $authority,
+                $field,
+                $costFloor,
+            );
 
             if ($lineErrors !== []) {
                 $errors += $lineErrors;
@@ -391,6 +412,7 @@ class ReviewCheckout
                 'discount_basis_points' => $discount['basis_points'] ?? null,
                 'lowest_unit_price' => $discount['lowest'] ?? null,
                 'discounted_by' => $discount === null ? null : $actor->id,
+                'below_floor_confirmed' => $belowCostConfirmed,
             ];
         }
 
@@ -417,41 +439,53 @@ class ReviewCheckout
      * needs a reason. The limit is snapshotted so finalization can check it is still current.
      *
      * @param  array<string, mixed>  $input
-     * @return array{0: int, 1: ?string, 2: array{limit: string, lowest: int, basis_points: int|null}|null, 3: array<string, string>}
+     * @return array{0: int, 1: ?string, 2: array{limit: string, lowest: int, basis_points: int|null}|null, 3: bool, 4: array<string, string>}
      */
-    private function discount(array $input, int $listPrice, ?InventoryUnit $unit, DiscountAuthority $authority, string $field): array
-    {
+    private function discount(
+        array $input,
+        int $listPrice,
+        ?InventoryUnit $unit,
+        DiscountAuthority $authority,
+        string $field,
+        ?int $recordedCostFloorMinor,
+    ): array {
         $rawPrice = is_scalar($input['adjusted_price'] ?? null) ? Str::trim((string) $input['adjusted_price']) : '';
         $reason = is_scalar($input['adjustment_reason'] ?? null) ? Str::trim((string) $input['adjustment_reason']) : '';
+        $allowBelowCost = filter_var($input['below_floor_confirmed'] ?? false, FILTER_VALIDATE_BOOLEAN);
 
         if ($rawPrice === '') {
-            return [$listPrice, null, null, []];
+            return [$listPrice, null, null, false, []];
         }
 
         if (! $authority->canDiscount()) {
-            return [$listPrice, null, null, ["{$field}.adjusted_price" => __('pos.errors.discount_not_allowed')]];
+            return [$listPrice, null, null, false, ["{$field}.adjusted_price" => __('pos.errors.discount_not_allowed')]];
         }
 
         try {
             $price = Money::parse($rawPrice, Money::MAX_UNIT_AMOUNT);
         } catch (InvalidAmountException) {
-            return [$listPrice, null, null, ["{$field}.adjusted_price" => __('pos.errors.price_invalid', ['max' => LocalizedMoney::format(Money::MAX_UNIT_AMOUNT)])]];
+            return [$listPrice, null, null, false, ["{$field}.adjusted_price" => __('pos.errors.price_invalid', ['max' => LocalizedMoney::format(Money::MAX_UNIT_AMOUNT)])]];
         }
 
         if ($price === $listPrice) {
-            return [$listPrice, null, null, []];
+            return [$listPrice, null, null, false, []];
         }
 
-        $refusal = $authority->refusal($listPrice, $price, $unit);
+        $refusal = $authority->refusal($listPrice, $price, $unit, $recordedCostFloorMinor, $allowBelowCost);
 
         if ($refusal !== null) {
-            return [$listPrice, null, null, ["{$field}.adjusted_price" => $refusal]];
+            return [$listPrice, null, null, false, ["{$field}.adjusted_price" => $refusal]];
         }
 
         if ($reason === '' || mb_strlen($reason) > self::MAX_REASON_LENGTH) {
-            return [$listPrice, null, null, ["{$field}.adjustment_reason" => __('pos.errors.adjustment_reason_required', ['max' => self::MAX_REASON_LENGTH])]];
+            return [$listPrice, null, null, false, ["{$field}.adjustment_reason" => __('pos.errors.adjustment_reason_required', ['max' => self::MAX_REASON_LENGTH])]];
         }
 
-        return [$price, $reason, $authority->limitFor($listPrice, $unit), []];
+        $costFloor = $recordedCostFloorMinor !== null && $recordedCostFloorMinor > 0
+            ? min($recordedCostFloorMinor, $listPrice)
+            : null;
+        $confirmedBelowCost = $authority->isOwner && $allowBelowCost && $costFloor !== null && $price < $costFloor;
+
+        return [$price, $reason, $authority->limitFor($listPrice, $unit, $recordedCostFloorMinor), $confirmedBelowCost, []];
     }
 }

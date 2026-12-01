@@ -27,12 +27,14 @@ use App\Livewire\Pos\Concerns\UsesPosLocale;
 use App\Models\CashboxSession;
 use App\Models\CheckoutAttempt;
 use App\Models\Customer;
+use App\Models\InventoryBalance;
 use App\Models\InventoryUnit;
 use App\Models\NetworkReservation;
 use App\Models\ProductDefinition;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Models\StorefrontOrder;
+use App\Services\Inventory\RecordedUnitCost;
 use App\Services\Purchasing\LocalizedMoney;
 use App\Services\Purchasing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -105,7 +107,7 @@ class PosCounter extends Component
     public string $creditAmount = '';
 
     /**
-     * @var array<string, array{definition_id: int, unit_id: ?int, quantity: int, name: string, model: ?string, identifier: ?string, condition: ?string, adjusted_price: string, adjustment_reason: string}>
+     * @var array<string, array{definition_id: int, unit_id: ?int, quantity: int, name: string, model: ?string, identifier: ?string, condition: ?string, adjusted_price: string, adjustment_reason: string, below_floor_confirmed?: bool}>
      */
     #[Locked]
     public array $cart = [];
@@ -166,6 +168,12 @@ class PosCounter extends Component
     public string $discountPrice = '';
 
     public string $discountReason = '';
+
+    /** Owner-only: confirm selling below the known recorded-cost floor without revealing the amount. */
+    public bool $discountConfirmBelowCost = false;
+
+    #[Locked]
+    public bool $discountNeedsBelowCostConfirm = false;
 
     #[Locked]
     public string $resolveAttemptKey = '';
@@ -365,7 +373,7 @@ class PosCounter extends Component
 
     /**
      * Open the discount dialog with the line's current list price and the lowest price the
-     * cashier's limit allows. Never shows acquisition cost.
+     * cashier's limit allows. Never shows acquisition cost or margin amounts.
      */
     public function openDiscount(string $key): void
     {
@@ -376,7 +384,7 @@ class PosCounter extends Component
             return;
         }
 
-        [$listPrice, $unit] = $this->currentListPrice($store, $this->cart[$key]);
+        [$listPrice, $unit, $costFloor] = $this->currentDiscountContext($store, $this->cart[$key]);
 
         if ($listPrice === null) {
             $this->notify('error', __('pos.errors.not_priced'));
@@ -384,7 +392,7 @@ class PosCounter extends Component
             return;
         }
 
-        $limit = $authority->limitFor($listPrice, $unit);
+        $limit = $authority->limitFor($listPrice, $unit, $costFloor);
 
         $this->resetValidation();
         $this->discountLineKey = $key;
@@ -393,6 +401,8 @@ class PosCounter extends Component
         $this->discountLimit = $limit['limit'] ?? '';
         $this->discountPrice = $this->cart[$key]['adjusted_price'] === '' ? '' : LocalizedMoney::input(Money::fromDecimal($this->cart[$key]['adjusted_price']));
         $this->discountReason = $this->cart[$key]['adjustment_reason'];
+        $this->discountConfirmBelowCost = (bool) ($this->cart[$key]['below_floor_confirmed'] ?? false);
+        $this->discountNeedsBelowCostConfirm = false;
         $this->dispatch('open-dialog', id: self::DISCOUNT_DIALOG);
     }
 
@@ -410,17 +420,17 @@ class PosCounter extends Component
             return;
         }
 
-        $this->resetValidation(['discountPrice', 'discountReason']);
+        $this->resetValidation(['discountPrice', 'discountReason', 'discountConfirmBelowCost']);
         $price = Str::trim($this->discountPrice);
         $reason = Str::trim($this->discountReason);
 
         if ($price === '') {
-            $this->setLineDiscount($key, '', '');
+            $this->setLineDiscount($key, '', '', false);
 
             return;
         }
 
-        [$listPrice, $unit] = $this->currentListPrice($store, $this->cart[$key]);
+        [$listPrice, $unit, $costFloor] = $this->currentDiscountContext($store, $this->cart[$key]);
 
         if ($listPrice === null) {
             throw ValidationException::withMessages(['discountPrice' => __('pos.errors.not_priced')]);
@@ -433,12 +443,17 @@ class PosCounter extends Component
         }
 
         if ($priceMinor === $listPrice) {
-            $this->setLineDiscount($key, '', '');
+            $this->setLineDiscount($key, '', '', false);
 
             return;
         }
 
-        $refusal = $authority->refusal($listPrice, $priceMinor, $unit);
+        $usableCostFloor = $costFloor !== null && $costFloor > 0 ? min($costFloor, $listPrice) : null;
+        $refusal = $authority->refusal($listPrice, $priceMinor, $unit, $costFloor, $this->discountConfirmBelowCost);
+        $this->discountNeedsBelowCostConfirm = $authority->isOwner
+            && ! $this->discountConfirmBelowCost
+            && $usableCostFloor !== null
+            && $priceMinor < $usableCostFloor;
 
         if ($refusal !== null) {
             throw ValidationException::withMessages(['discountPrice' => $refusal]);
@@ -448,7 +463,12 @@ class PosCounter extends Component
             throw ValidationException::withMessages(['discountReason' => __('pos.errors.adjustment_reason_required', ['max' => ReviewCheckout::MAX_REASON_LENGTH])]);
         }
 
-        $this->setLineDiscount($key, Money::input($priceMinor), $reason);
+        $belowCostConfirmed = $authority->isOwner
+            && $this->discountConfirmBelowCost
+            && $usableCostFloor !== null
+            && $priceMinor < $usableCostFloor;
+
+        $this->setLineDiscount($key, Money::input($priceMinor), $reason, $belowCostConfirmed);
         $this->notify('success', __('pos.cart.discount_applied', ['name' => $this->cart[$key]['name'], 'price' => LocalizedMoney::format($priceMinor)]));
     }
 
@@ -464,7 +484,7 @@ class PosCounter extends Component
             return;
         }
 
-        $this->setLineDiscount($key, '', '');
+        $this->setLineDiscount($key, '', '', false);
     }
 
     public function openCustomer(): void
@@ -1068,6 +1088,7 @@ class PosCounter extends Component
                 'condition' => $match['condition'],
                 'adjusted_price' => '',
                 'adjustment_reason' => '',
+                'below_floor_confirmed' => false,
             ];
         } else {
             $key = 'd'.$match['definition_id'];
@@ -1095,6 +1116,7 @@ class PosCounter extends Component
                 'condition' => null,
                 'adjusted_price' => $this->cart[$key]['adjusted_price'] ?? '',
                 'adjustment_reason' => $this->cart[$key]['adjustment_reason'] ?? '',
+                'below_floor_confirmed' => $this->cart[$key]['below_floor_confirmed'] ?? false,
             ];
         }
 
@@ -1225,6 +1247,7 @@ class PosCounter extends Component
                 'condition' => $line->unit?->condition->value,
                 'adjusted_price' => '',
                 'adjustment_reason' => '',
+                'below_floor_confirmed' => false,
             ];
         }
 
@@ -1447,7 +1470,7 @@ class PosCounter extends Component
     }
 
     /**
-     * @return array<string, array{definition_id: int, unit_id: ?int, quantity: int, name: string, model: ?string, identifier: ?string, condition: ?string, adjusted_price: string, adjustment_reason: string}>
+     * @return array<string, array{definition_id: int, unit_id: ?int, quantity: int, name: string, model: ?string, identifier: ?string, condition: ?string, adjusted_price: string, adjustment_reason: string, below_floor_confirmed: bool}>
      */
     private static function cartFromAttempt(CheckoutAttempt $attempt): array
     {
@@ -1464,6 +1487,7 @@ class PosCounter extends Component
                 'condition' => $line['unit_condition'],
                 'adjusted_price' => $line['adjustment_reason'] === null ? '' : Money::input((int) $line['unit_price']),
                 'adjustment_reason' => (string) $line['adjustment_reason'],
+                'below_floor_confirmed' => (bool) ($line['below_floor_confirmed'] ?? false),
             ];
         }
 
@@ -1481,6 +1505,7 @@ class PosCounter extends Component
             'quantity' => $line['quantity'],
             'adjusted_price' => $line['adjusted_price'],
             'adjustment_reason' => $line['adjustment_reason'],
+            'below_floor_confirmed' => (bool) ($line['below_floor_confirmed'] ?? false),
         ])->all();
     }
 
@@ -1551,14 +1576,25 @@ class PosCounter extends Component
     }
 
     /**
-     * @return array{0: ?int, 1: ?InventoryUnit} The line's current list price and its device, if any.
+     * @return array{0: ?int, 1: ?InventoryUnit, 2: ?int} List price, device if any, known cost floor.
      */
-    private function currentListPrice(Store $store, array $line): array
+    private function currentDiscountContext(Store $store, array $line): array
     {
         $definition = ProductDefinition::query()->find($line['definition_id']);
         $unit = $line['unit_id'] === null ? null : $store->units()->whereKey($line['unit_id'])->first();
+        $listPrice = $definition === null ? null : SellingPrice::listPriceMinor($definition, $unit);
+        $balance = null;
 
-        return [$definition === null ? null : SellingPrice::listPriceMinor($definition, $unit), $unit];
+        if ($definition !== null && $unit === null) {
+            $balance = InventoryBalance::query()
+                ->where('store_id', $store->id)
+                ->where('product_definition_id', $definition->id)
+                ->first();
+        }
+
+        $costFloor = RecordedUnitCost::knownUnitFloorMinor($balance, $unit, max(1, (int) ($line['quantity'] ?? 1)));
+
+        return [$listPrice, $unit, $costFloor];
     }
 
     private function discountAuthority(Store $store): DiscountAuthority
@@ -1572,10 +1608,13 @@ class PosCounter extends Component
         return $authority;
     }
 
-    private function setLineDiscount(string $key, string $price, string $reason): void
+    private function setLineDiscount(string $key, string $price, string $reason, bool $belowCostConfirmed): void
     {
         $this->cart[$key]['adjusted_price'] = $price;
         $this->cart[$key]['adjustment_reason'] = $reason;
+        $this->cart[$key]['below_floor_confirmed'] = $belowCostConfirmed;
+        $this->discountNeedsBelowCostConfirm = false;
+        $this->discountConfirmBelowCost = false;
         $this->cartChanged();
         $this->dispatch('close-dialog', id: self::DISCOUNT_DIALOG);
     }
