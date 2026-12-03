@@ -563,6 +563,19 @@ These workflows must preserve the original sale and create traceable corrective 
 - **Unknown cost.** When recorded cost is unknown or not TRY-known, only the existing permission / device-minimum floor applies (unknown never becomes a fake zero cost).
 - **Cost visibility.** No cost or margin figures on POS (including the owner counter), receipts, public pages, or existing CSVs. The dialog may raise the unlabeled “lowest allowed unit price” when the cost floor binds; it must not label or display a cost/margin amount.
 
+### 9.8 Customer repairs (custody; decided 2026-12-03)
+
+Customer-owned phones left at a branch for repair are a **separate** operational workflow from store-owned used-device repairs (§6.3 / `device_repairs`).
+
+**Approved batch 1 (custody only):**
+
+- Branch screens under `/pos/{store}/repairs`: open/closed list with server pagination and search (reference, customer name or phone, model, IMEI), intake, detail, and an 80 mm intake ticket.
+- Intake records: branch customer (existing counter search/create), phone model, reported fault, physical condition; optional IMEI (leading zeros preserved) and accessories. One save issues a stable per-branch reference (`KT01-CR-000001`). Retry with the same request key returns the same job.
+- Status flow: Received → In progress → Ready → Handed over. Any open job may Close as Returned unrepaired. Closed jobs are read-only. Forms carry a revision; stale updates are refused.
+- Optional TRY estimate on open jobs (localized money input). **Payment collection and cashbox posting are the next batch** — this batch does not write sales, inventory movements, or cashbox rows.
+- Access: `manage_customer_repairs` plus existing POS access (`use_pos` and branch assignment). The owner holds the permission through the admin role; employees need a direct grant. Every route and action re-checks branch and customer scope, including print.
+- Spare-parts inventory consumption stays out of scope.
+
 ---
 
 ## 10. Customers and Customer Debts
