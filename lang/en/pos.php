@@ -400,6 +400,7 @@ return [
         'choose_title' => 'Choose the item',
         'choose_help' => 'More than one item matches :code. Choose the one you are selling.',
         'in_stock' => ':count in stock',
+        'branch_stock' => ':branch: :count',
         'matched_by' => [
             'barcode' => 'barcode',
             'sku' => 'SKU',

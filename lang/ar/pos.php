@@ -400,6 +400,7 @@ return [
         'choose_title' => 'اختر الصنف',
         'choose_help' => 'أكثر من صنف يطابق :code. اختر الصنف الذي تبيعه.',
         'in_stock' => 'المتوفر: :count',
+        'branch_stock' => ':branch: :count',
         'matched_by' => [
             'barcode' => 'باركود',
             'sku' => 'SKU',

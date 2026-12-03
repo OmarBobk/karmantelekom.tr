@@ -9,6 +9,7 @@ use App\Actions\Storefront\BranchOrderHolds;
 use App\Enums\CatalogIdentifierType;
 use App\Enums\TrackingMode;
 use App\Enums\UnitStatus;
+use App\Models\InventoryBalance;
 use App\Models\InventoryUnit;
 use App\Models\ProductDefinition;
 use App\Models\Store;
@@ -100,9 +101,9 @@ final class ResolveCounterCode
     }
 
     /**
-     * Compact active catalog rows for local counter suggestions (no stock or device rows).
+     * Compact active catalog rows for local counter suggestions, including on-hand counts per branch.
      *
-     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string}>, truncated: bool}
+     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, branches: list<array{code: string, quantity: int}>}>, truncated: bool}
      *
      * @throws AuthorizationException
      */
@@ -116,21 +117,27 @@ final class ResolveCounterCode
             ->orderBy('name')
             ->orderBy('id')
             ->limit($limit + 1)
-            ->get(['id', 'name', 'model', 'sku', 'barcode']);
+            ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']);
 
         $truncated = $definitions->count() > $limit;
-        $items = $definitions->take($limit)->map(fn (ProductDefinition $definition): array => $this->suggestionRow($definition))->values()->all();
+        $page = $definitions->take($limit);
+        $branchStocks = $this->branchQuantities($page);
+        $items = $page
+            ->map(fn (ProductDefinition $definition): array => $this->suggestionRow($definition, $branchStocks[$definition->id] ?? []))
+            ->values()
+            ->all();
 
         return ['items' => $items, 'truncated' => $truncated];
     }
 
     /**
-     * Lightweight product suggestions: identity and match reason only (no stock, price, or units).
+     * Lightweight product suggestions: identity, match reason, and on-hand counts per branch.
      *
      * Exact barcode and SKU matches keep leading zeros and stay case-sensitive for SKU. Name and
-     * model use a contains match so Arabic and English typing both work.
+     * model use a contains match so Arabic and English typing both work. Prices stay out of this
+     * payload; branch quantities are physical on-hand (quantity products) or available units.
      *
-     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string}>
+     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
      *
      * @throws AuthorizationException
      */
@@ -146,15 +153,19 @@ final class ResolveCounterCode
 
         $limit = max(1, $limit);
         $candidates = array_values(array_unique([$term, str_replace(self::ARABIC_DIGITS, self::LATIN_DIGITS, $term)]));
-        $found = [];
+        /** @var array<int, ProductDefinition> $matched */
+        $matched = [];
+        /** @var array<int, string> $reasons */
+        $reasons = [];
 
         foreach ([CatalogIdentifierType::BARCODE, CatalogIdentifierType::SKU] as $type) {
-            foreach (ProductDefinition::query()->where('is_active', true)->whereIn($type->column(), $candidates)->orderBy('name')->orderBy('id')->get(['id', 'name', 'model', 'sku', 'barcode']) as $definition) {
-                $found[$definition->id] = [...$this->suggestionRow($definition), 'match' => $type->value];
+            foreach (ProductDefinition::query()->where('is_active', true)->whereIn($type->column(), $candidates)->orderBy('name')->orderBy('id')->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']) as $definition) {
+                $matched[$definition->id] = $definition;
+                $reasons[$definition->id] = $type->value;
             }
         }
 
-        if (count($found) < $limit) {
+        if (count($matched) < $limit) {
             $like = '%'.addcslashes($term, '%_\\').'%';
             $named = ProductDefinition::query()
                 ->where('is_active', true)
@@ -162,22 +173,32 @@ final class ResolveCounterCode
                 ->orderBy('name')
                 ->orderBy('id')
                 ->limit($limit)
-                ->get(['id', 'name', 'model', 'sku', 'barcode']);
+                ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']);
 
             foreach ($named as $definition) {
-                if (isset($found[$definition->id])) {
+                if (isset($matched[$definition->id])) {
                     continue;
                 }
 
-                $found[$definition->id] = [...$this->suggestionRow($definition), 'match' => 'name'];
+                $matched[$definition->id] = $definition;
+                $reasons[$definition->id] = 'name';
 
-                if (count($found) >= $limit) {
+                if (count($matched) >= $limit) {
                     break;
                 }
             }
         }
 
-        return array_values(array_slice($found, 0, $limit));
+        $matched = array_slice($matched, 0, $limit, true);
+        $branchStocks = $this->branchQuantities(new Collection(array_values($matched)));
+
+        return array_values(array_map(
+            fn (ProductDefinition $definition): array => [
+                ...$this->suggestionRow($definition, $branchStocks[$definition->id] ?? []),
+                'match' => $reasons[$definition->id],
+            ],
+            $matched,
+        ));
     }
 
     /**
@@ -289,9 +310,10 @@ final class ResolveCounterCode
     }
 
     /**
-     * @return array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string}
+     * @param  list<array{code: string, quantity: int}>  $branches
+     * @return array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, branches: list<array{code: string, quantity: int}>}
      */
-    private function suggestionRow(ProductDefinition $definition): array
+    private function suggestionRow(ProductDefinition $definition, array $branches = []): array
     {
         return [
             'id' => $definition->id,
@@ -299,7 +321,76 @@ final class ResolveCounterCode
             'model' => $definition->model,
             'sku' => $definition->sku === null ? null : (string) $definition->sku,
             'barcode' => $definition->barcode === null ? null : (string) $definition->barcode,
+            'branches' => $branches,
         ];
+    }
+
+    /**
+     * On-hand quantity (quantity products) or available unit count (devices) for every branch.
+     *
+     * @param  Collection<int, ProductDefinition>  $definitions
+     * @return array<int, list<array{code: string, quantity: int}>>
+     */
+    private function branchQuantities(Collection $definitions): array
+    {
+        if ($definitions->isEmpty()) {
+            return [];
+        }
+
+        $stores = Store::query()->orderBy('code')->orderBy('id')->get(['id', 'code']);
+        $definitionIds = $definitions->modelKeys();
+        $quantityIds = $definitions
+            ->filter(fn (ProductDefinition $definition): bool => $definition->tracking_mode === TrackingMode::QUANTITY)
+            ->modelKeys();
+        $unitTrackedIds = $definitions
+            ->filter(fn (ProductDefinition $definition): bool => $definition->tracking_mode->tracksIndividualItems())
+            ->modelKeys();
+
+        /** @var array<int, array<int, int>> $balanceByDefinition */
+        $balanceByDefinition = [];
+
+        if ($quantityIds !== []) {
+            InventoryBalance::query()
+                ->whereIn('product_definition_id', $quantityIds)
+                ->get(['store_id', 'product_definition_id', 'quantity'])
+                ->each(function (InventoryBalance $balance) use (&$balanceByDefinition): void {
+                    $balanceByDefinition[(int) $balance->product_definition_id][(int) $balance->store_id] = (int) $balance->quantity;
+                });
+        }
+
+        /** @var array<int, array<int, int>> $unitsByDefinition */
+        $unitsByDefinition = [];
+
+        if ($unitTrackedIds !== []) {
+            InventoryUnit::query()
+                ->whereIn('product_definition_id', $unitTrackedIds)
+                ->where('status', UnitStatus::AVAILABLE)
+                ->toBase()
+                ->selectRaw('store_id, product_definition_id, COUNT(*) as quantity')
+                ->groupBy('store_id', 'product_definition_id')
+                ->get()
+                ->each(function (object $row) use (&$unitsByDefinition): void {
+                    $unitsByDefinition[(int) $row->product_definition_id][(int) $row->store_id] = (int) $row->quantity;
+                });
+        }
+
+        $result = [];
+
+        foreach ($definitions as $definition) {
+            $byStore = $definition->tracking_mode === TrackingMode::QUANTITY
+                ? ($balanceByDefinition[$definition->id] ?? [])
+                : ($unitsByDefinition[$definition->id] ?? []);
+
+            $result[$definition->id] = $stores
+                ->map(fn (Store $branch): array => [
+                    'code' => $branch->code,
+                    'quantity' => (int) ($byStore[$branch->id] ?? 0),
+                ])
+                ->values()
+                ->all();
+        }
+
+        return $result;
     }
 
     /**

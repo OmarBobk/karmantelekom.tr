@@ -282,11 +282,11 @@ class PosCounter extends Component
     }
 
     /**
-     * Compact active catalog for Alpine local suggestions. Skips a full counter re-render.
+     * Compact active catalog for Alpine local suggestions, with on-hand counts per branch.
      *
      * #[Json] invokes the method directly (no container DI), so the resolver is resolved here.
      *
-     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string}>, truncated: bool}
+     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, branches: list<array{code: string, quantity: int}>}>, truncated: bool}
      */
     #[Json]
     public function productIndex(): array
@@ -297,7 +297,7 @@ class PosCounter extends Component
     /**
      * Lightweight server suggestions while the local index is cold or missing a match.
      *
-     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string}>
+     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
      */
     #[Json]
     public function suggestProducts(string $term): array

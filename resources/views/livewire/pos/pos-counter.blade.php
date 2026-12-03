@@ -281,6 +281,18 @@
                                                 <bdi dir="ltr" class="font-mono" x-show="item.match === 'sku' && item.sku" x-text="item.sku"></bdi>
                                                 <span class="text-xs text-gray-500"> · <span x-text="labels.matchedBy[item.match] || labels.matchedBy.name"></span></span>
                                             </span>
+                                            <span
+                                                class="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-gray-600"
+                                                x-show="Array.isArray(item.branches) && item.branches.length > 0"
+                                            >
+                                                <template x-for="branch in item.branches" :key="branch.code">
+                                                    <span>
+                                                        <bdi dir="ltr" class="font-mono font-semibold text-gray-800" x-text="branch.code"></bdi>
+                                                        <span aria-hidden="true">:</span>
+                                                        <bdi dir="ltr" class="font-mono tabular-nums" x-text="branch.quantity"></bdi>
+                                                    </span>
+                                                </template>
+                                            </span>
                                         </span>
                                     </button>
                                 </li>

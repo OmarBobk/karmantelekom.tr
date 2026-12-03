@@ -17,6 +17,7 @@ use App\Livewire\Pos\SalesHistory;
 use App\Models\CheckoutAttempt;
 use App\Models\ProductDefinition;
 use App\Models\Sale;
+use App\Models\Store;
 use App\Models\User;
 use App\Services\Purchasing\LocalizedMoney;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -184,6 +185,7 @@ class PosCounterUiTest extends TestCase
                     && $internalRow['sku'] === 'SCR-PROT-01'
                     && $internalRow['barcode'] === '200001'
                     && $zeroRow['barcode'] === '0012345678901'
+                    && is_array($internalRow['branches'] ?? null)
                     && ! array_key_exists('stock', $internalRow)
                     && ! array_key_exists('price_minor', $internalRow);
             })
@@ -194,7 +196,9 @@ class PosCounterUiTest extends TestCase
                 && $rows[0]['id'] === $this->cable->id
                 && $rows[0]['match'] === 'name'
                 && $rows[0]['barcode'] === $this->cable->barcode
-                && ! array_key_exists('stock', $rows[0]))
+                && is_array($rows[0]['branches'] ?? null)
+                && ! array_key_exists('stock', $rows[0])
+                && ! array_key_exists('price_minor', $rows[0]))
             ->assertSet('cart', []);
 
         $counter->call('suggestProducts', '200001')
@@ -228,6 +232,36 @@ class PosCounterUiTest extends TestCase
             ->assertSet('cart.d'.$internal->id.'.quantity', 1)
             ->assertSee('HS-001')
             ->assertCount('choices', 1);
+    }
+
+    #[Test]
+    public function product_suggestions_show_on_hand_quantity_for_every_branch(): void
+    {
+        $other = Store::factory()->create(['code' => 'KT02', 'name' => 'Karman Beyoglu']);
+        app(RecordOpeningBalance::class)($this->owner, $other, $this->cable, 4, null, (string) Str::uuid());
+
+        $this->counter()
+            ->assertSeeHtml('item.branches')
+            ->call('suggestProducts', 'USB')
+            ->assertReturned(function (array $rows): bool {
+                if (count($rows) !== 1 || $rows[0]['id'] !== $this->cable->id) {
+                    return false;
+                }
+
+                $byCode = collect($rows[0]['branches'])->keyBy('code');
+
+                return $byCode->get('KT01')['quantity'] === 10
+                    && $byCode->get('KT02')['quantity'] === 4
+                    && ! array_key_exists('price_minor', $rows[0]);
+            })
+            ->call('productIndex')
+            ->assertReturned(function (array $payload): bool {
+                $cable = collect($payload['items'])->firstWhere('id', $this->cable->id);
+                $byCode = collect($cable['branches'] ?? [])->keyBy('code');
+
+                return $byCode->get('KT01')['quantity'] === 10
+                    && $byCode->get('KT02')['quantity'] === 4;
+            });
     }
 
     #[Test]
