@@ -30,6 +30,7 @@ use App\Actions\Pos\RecordCardApproval;
 use App\Actions\Pos\StartTerminalPayment;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
 use App\Actions\Repairs\IntakeCustomerRepair;
+use App\Actions\Repairs\RecordRepairCardApproval;
 use App\Enums\InspectionOutcome;
 use App\Enums\SalePaymentMethod;
 use App\Enums\UnitStatus;
@@ -180,6 +181,21 @@ try {
                 'payment_id' => $payment->id,
                 'created' => $payment->wasRecentlyCreated,
             ];
+        })(),
+        'customer_repair_approve' => (function () use ($actor, $store, $payload): array {
+            $repair = CustomerRepair::query()->findOrFail($payload['repair_id']);
+            $approval = app(RecordRepairCardApproval::class)(
+                $actor,
+                $store,
+                $repair,
+                (int) $payload['revision'],
+                $payload['payment_key'],
+                (int) $payload['terminal_id'],
+                $payload['reference'],
+                $payload['amount'],
+            );
+
+            return ['status' => 'ok', 'approval_id' => $approval->id];
         })(),
         'cash_intake' => (function () use ($actor, $store, $payload): array {
             $intake = app(StartSaleCashIntake::class)($actor, $store, $payload['attempt_key'], $payload['revision'], $payload['request_key']);

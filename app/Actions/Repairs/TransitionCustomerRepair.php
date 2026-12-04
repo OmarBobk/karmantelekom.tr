@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions\Repairs;
 
 use App\Enums\CustomerRepairStatus;
+use App\Models\CashIntake;
 use App\Models\CustomerRepair;
 use App\Models\Store;
 use App\Models\User;
@@ -48,6 +49,14 @@ class TransitionCustomerRepair
             if ($to === CustomerRepairStatus::RETURNED_UNREPAIRED) {
                 if (! $from->isOpen()) {
                     throw ValidationException::withMessages(['status' => __('pos.repairs.errors.invalid_transition')]);
+                }
+
+                if (
+                    CashIntake::query()->where('pending_source', CashIntake::repairSource($locked))->exists()
+                    || $locked->hasStartedTerminalPayment()
+                    || $locked->lockCardApproval() !== null
+                ) {
+                    throw ValidationException::withMessages(['status' => __('pos.repairs.errors.payment_unresolved')]);
                 }
 
                 $locked->status = CustomerRepairStatus::RETURNED_UNREPAIRED;

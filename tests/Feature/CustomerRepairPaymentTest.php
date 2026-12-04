@@ -61,11 +61,20 @@ class CustomerRepairPaymentTest extends TestCase
     #[Test]
     public function an_authorized_employee_can_collect_cash_hand_over_and_see_direct_profit(): void
     {
-        app(OpenCashboxSession::class)($this->owner, $this->store, '1000', null);
         $repair = $this->readyRepair($this->cashier, estimate: '900,00');
 
         $repair = app(SaveCustomerRepairCosts::class)($this->cashier, $this->store, $repair, '350,00', '0', $repair->revision);
         $this->assertSame(['350.00', '0.00'], [$repair->parts_cost, $repair->technician_cost]);
+
+        $this->assertThrows(
+            fn () => app(ConfirmCustomerRepairHandover::class)($this->cashier, $this->store, $repair, [
+                'method' => 'cash',
+                'final_fee' => '900.00',
+            ], (string) Str::uuid(), $repair->revision),
+            ValidationException::class,
+        );
+
+        app(OpenCashboxSession::class)($this->owner, $this->store, '1000', null);
 
         $intake = app(StartRepairCashIntake::class)(
             $this->cashier,

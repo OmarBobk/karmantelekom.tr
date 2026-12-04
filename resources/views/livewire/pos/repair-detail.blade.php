@@ -94,9 +94,9 @@
                         {{ __('pos.cashbox.take_cash', ['amount' => $finalFee !== '' ? $finalFee : '—']) }}
                     </button>
                 @else
-                    <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }}">
-                        {{ __('pos.repairs.confirm_cash_handover') }}
-                    </button>
+                    <p class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-200">
+                        {{ __('pos.counter_no_session') }}
+                    </p>
                 @endif
             @else
                 @if ($repair->cardApproval)
@@ -121,6 +121,33 @@
                         <button type="button" wire:click="recordCard" wire:loading.attr="disabled" wire:target="recordCard" class="{{ $primaryButton }} mt-3">
                             {{ __('pos.repairs.record_card') }}
                         </button>
+                        @if ($canResolveTerminal)
+                            <form wire:submit="resolveTerminalPayment" class="mt-4 space-y-3 border-t border-sky-200 pt-4">
+                                <div>
+                                    <label for="repair-terminal-outcome" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.terminal_outcome') }}</label>
+                                    <select id="repair-terminal-outcome" wire:model="terminalOutcome" class="{{ $inputClass }} mt-1">
+                                        <option value="">—</option>
+                                        @foreach (\App\Enums\TerminalPaymentOutcome::cases() as $outcome)
+                                            <option value="{{ $outcome->value }}">{{ __('pos.terminal_outcomes.'.$outcome->value) }}</option>
+                                        @endforeach
+                                    </select>
+                                    @error('terminal_outcome') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                                </div>
+                                <div>
+                                    <label for="repair-void-reference" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.void_reference') }}</label>
+                                    <input id="repair-void-reference" type="text" dir="ltr" maxlength="40" wire:model="voidReference" class="{{ $inputClass }} mt-1 font-mono uppercase">
+                                    @error('void_reference') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                                </div>
+                                <div>
+                                    <label for="repair-void-note" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.void_note') }}</label>
+                                    <textarea id="repair-void-note" wire:model="voidNote" rows="3" maxlength="500" class="{{ $inputClass }} mt-1"></textarea>
+                                    @error('void_note') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                                </div>
+                                <button type="submit" wire:loading.attr="disabled" wire:target="resolveTerminalPayment" class="{{ $secondaryButton }}">
+                                    {{ __('pos.recovery.resolve_terminal') }}
+                                </button>
+                            </form>
+                        @endif
                     </div>
                 @else
                     @if ($terminals->isEmpty())

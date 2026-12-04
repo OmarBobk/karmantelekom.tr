@@ -5,12 +5,15 @@ declare(strict_types=1);
 namespace Tests\Feature;
 
 use App\Actions\Cashbox\OpenCashboxSession;
+use App\Actions\Pos\StartTerminalPayment;
 use App\Actions\Repairs\IntakeCustomerRepair;
 use App\Actions\Repairs\SaveCustomerRepairCosts;
 use App\Actions\Repairs\SaveCustomerRepairEstimate;
 use App\Actions\Repairs\StartRepairCashIntake;
+use App\Actions\Repairs\StartRepairTerminalPayment;
 use App\Actions\Repairs\TransitionCustomerRepair;
 use App\Enums\CustomerRepairStatus;
+use App\Models\CardTerminal;
 use App\Models\Customer;
 use App\Models\CustomerRepair;
 use App\Models\CustomerRepairPayment;
@@ -111,6 +114,76 @@ class CustomerRepairPaymentConcurrencyTest extends TestCase
         $this->assertEqualsCanonicalizing([true, false], array_column($results, 'created'));
         $this->assertSame(1, CustomerRepairPayment::query()->count());
         $this->assertSame(CustomerRepairStatus::HANDED_OVER, $this->repair->fresh()->status);
+    }
+
+    #[Test]
+    public function a_sale_and_repair_cannot_claim_the_same_terminal_reference_concurrently(): void
+    {
+        $terminal = $this->createTerminal();
+        $attempt = $this->review($this->cashier, $this->cableLine(quantity: 1));
+        $customer = Customer::factory()->atCounter($this->store, '05321110002')->create(['name' => 'Zeynep']);
+        $repair = app(IntakeCustomerRepair::class)($this->cashier, $this->store, [
+            'customer_id' => $customer->id,
+            'phone_model' => 'iPhone 12',
+            'reported_fault' => 'Battery',
+            'physical_condition' => 'Good',
+        ], (string) Str::uuid());
+        $repair = app(SaveCustomerRepairEstimate::class)($this->cashier, $this->store, $repair, '900,00', $repair->revision);
+        $repair = app(TransitionCustomerRepair::class)($this->cashier, $this->store, $repair, CustomerRepairStatus::IN_PROGRESS, $repair->revision);
+        $repair = app(TransitionCustomerRepair::class)($this->cashier, $this->store, $repair, CustomerRepairStatus::READY, $repair->revision);
+        $saleStarted = app(StartTerminalPayment::class)(
+            $this->cashier,
+            $this->store,
+            $attempt->key,
+            $attempt->revision,
+            (string) Str::uuid(),
+            $terminal->id,
+            '49.90',
+        );
+        $repairStarted = app(StartRepairTerminalPayment::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            $repair->revision,
+            (string) Str::uuid(),
+            $terminal->id,
+            '900.00',
+        );
+        $repair = $repairStarted['repair'];
+        $reference = 'RACE-REF-1';
+
+        $results = $this->raceWhileLocked(
+            CardTerminal::query()->whereKey($terminal->id),
+            [
+                [
+                    'operation' => 'approve',
+                    'actor_id' => $this->cashier->id,
+                    'store_id' => $this->store->id,
+                    'attempt_key' => $attempt->key,
+                    'revision' => $attempt->revision,
+                    'payment_key' => $saleStarted->paymentKey(),
+                    'terminal_id' => $terminal->id,
+                    'reference' => $reference,
+                    'amount' => '49.90',
+                ],
+                [
+                    'operation' => 'customer_repair_approve',
+                    'actor_id' => $this->cashier->id,
+                    'store_id' => $this->store->id,
+                    'repair_id' => $repair->id,
+                    'revision' => $repair->revision,
+                    'payment_key' => (string) $repair->terminal_payment_key,
+                    'terminal_id' => $terminal->id,
+                    'reference' => $reference,
+                    'amount' => '900.00',
+                ],
+            ],
+        );
+
+        $this->assertContains($results[0]['status'], ['ok', 'validation']);
+        $this->assertContains($results[1]['status'], ['ok', 'validation']);
+        $this->assertSame(1, count(array_filter($results, fn (array $result): bool => $result['status'] === 'ok')));
+        $this->assertSame(1, count(array_filter($results, fn (array $result): bool => $result['status'] === 'validation' && ($result['errors'] ?? []) === ['card_reference'])));
     }
 
     /**

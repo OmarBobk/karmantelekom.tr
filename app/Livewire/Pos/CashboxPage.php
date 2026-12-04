@@ -315,7 +315,7 @@ class CashboxPage extends Component
                 ->get(),
             'pendingIntakes' => $session === null ? collect() : $session->intakes()
                 ->pending()
-                ->with(['starter:id,name', 'customer:id,name'])
+                ->with(['starter:id,name', 'customer:id,name', 'repair:id,reference'])
                 ->oldest('started_at')
                 ->get(),
             'history' => CashboxSession::query()

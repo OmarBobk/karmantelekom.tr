@@ -8,7 +8,9 @@ use App\Enums\CardApprovalStatus;
 use App\Enums\Currency;
 use App\Exceptions\Purchasing\InvalidAmountException;
 use App\Models\CardApproval;
+use App\Models\CardTerminal;
 use App\Models\CheckoutAttempt;
+use App\Models\CustomerRepairCardApproval;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Purchasing\LocalizedMoney;
@@ -69,6 +71,7 @@ class RecordCardApproval
         try {
             return DB::transaction(function () use ($actor, $attempt, $expectedRevision, $terminalPaymentKey, $terminal, $reference, $amountMinor): CardApproval {
                 $locked = CheckoutAttempt::query()->whereKey($attempt->id)->lockForUpdate()->firstOrFail();
+                CardTerminal::query()->whereKey($terminal->id)->lockForUpdate()->firstOrFail();
                 $existing = $locked->lockCardApproval();
 
                 if ($existing !== null) {
@@ -95,6 +98,10 @@ class RecordCardApproval
 
                 if ($locked->terminalPaymentAmountMinor() !== $amountMinor) {
                     throw ValidationException::withMessages(['card_amount' => __('pos.errors.terminal_payment_amount_mismatch', ['amount' => LocalizedMoney::format((int) $locked->terminalPaymentAmountMinor())])]);
+                }
+
+                if (CustomerRepairCardApproval::query()->where('card_terminal_id', $terminal->id)->where('reference', $reference)->exists()) {
+                    throw ValidationException::withMessages(['card_reference' => __('pos.errors.reference_used')]);
                 }
 
                 $approval = CardApproval::query()->create([

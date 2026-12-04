@@ -16,7 +16,6 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as EmptyPaginator;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
@@ -82,6 +81,7 @@ class SalesHistory extends Component
 
         if (in_array($property, ['search', 'from', 'to', 'date', 'tender', 'fromAt', 'toAt'], true)) {
             $this->resetPage();
+            $this->resetPage(pageName: 'repairPage');
         }
     }
 
@@ -93,6 +93,7 @@ class SalesHistory extends Component
         $this->fromAt = Str::trim($this->fromAt);
         $this->toAt = Str::trim($this->toAt);
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function clearInterval(): void
@@ -100,12 +101,14 @@ class SalesHistory extends Component
         $this->fromAt = '';
         $this->toAt = '';
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function clearFilters(): void
     {
         $this->reset('search', 'from', 'to', 'date', 'tender', 'fromAt', 'toAt');
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function render(): View
@@ -122,7 +125,8 @@ class SalesHistory extends Component
         if ($rangeError !== null) {
             $sales = new EmptyPaginator([], 0, 25);
             $summary = null;
-            $repairPayments = collect();
+            $repairSummary = null;
+            $repairPayments = new EmptyPaginator([], 0, 25, null, ['pageName' => 'repairPage']);
         } else {
             $filtered = SalesCsv::query(auth()->user(), $store, $this->search, $from, $to, $tender, $fromAt, $toAt);
             $summary = $seesAll
@@ -131,15 +135,27 @@ class SalesHistory extends Component
                     : Sale::recordedSummary($filtered->clone()))
                 : null;
             $sales = $this->page($filtered);
-            $repairPayments = $tender === RecordedSalesReport::TENDER_CREDIT
-                ? collect()
-                : $this->repairPayments($store, $from, $to, $tender, $fromAt, $toAt);
+            if ($tender === RecordedSalesReport::TENDER_CREDIT) {
+                $repairSummary = null;
+                $repairPayments = new EmptyPaginator([], 0, 25, null, ['pageName' => 'repairPage']);
+            } else {
+                $repairFiltered = $this->repairPaymentsQuery($store, $from, $to, $tender, $fromAt, $toAt);
+                $repairAggregate = (clone $repairFiltered)
+                    ->selectRaw('count(*) as aggregate_count, coalesce(sum(amount), 0) as aggregate_total')
+                    ->first();
+                $repairSummary = $repairAggregate === null ? null : [
+                    'count' => (int) $repairAggregate->aggregate_count,
+                    'total_minor' => (int) round(((float) $repairAggregate->aggregate_total) * 100),
+                ];
+                $repairPayments = $this->repairPaymentsPage($repairFiltered);
+            }
         }
 
         return view('livewire.pos.sales-history', [
             'store' => $store,
             'sales' => $sales,
             'repairPayments' => $repairPayments,
+            'repairSummary' => $repairSummary,
             'summary' => $summary,
             'rangeError' => $rangeError,
             'seesAll' => $seesAll,
@@ -156,9 +172,9 @@ class SalesHistory extends Component
     /**
      * Repair fees in the same branch/window as sales history, including search by intake reference.
      *
-     * @return Collection<int, CustomerRepairPayment>
+     * @return Builder<CustomerRepairPayment>
      */
-    private function repairPayments(Store $store, string $from, string $to, string $tender, string $fromAt, string $toAt): Collection
+    private function repairPaymentsQuery(Store $store, string $from, string $to, string $tender, string $fromAt, string $toAt): Builder
     {
         $term = Str::trim($this->search);
         $like = '%'.addcslashes($term, '%_\\').'%';
@@ -178,11 +194,19 @@ class SalesHistory extends Component
                 $query->where('received_at', '>=', $start)->where('received_at', '<', $end);
             })
             ->when($tender === RecordedSalesReport::TENDER_CASH, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CASH))
-            ->when($tender === RecordedSalesReport::TENDER_CARD, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CARD))
+            ->when($tender === RecordedSalesReport::TENDER_CARD, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CARD));
+    }
+
+    /**
+     * @param  Builder<CustomerRepairPayment>  $filtered
+     * @return LengthAwarePaginator<int, CustomerRepairPayment>
+     */
+    private function repairPaymentsPage(Builder $filtered): LengthAwarePaginator
+    {
+        return $filtered
             ->latest('received_at')
             ->latest('id')
-            ->limit(25)
-            ->get();
+            ->paginate(25, pageName: 'repairPage');
     }
 
     /**

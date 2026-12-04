@@ -11,7 +11,6 @@ use App\Enums\CustomerRepairPaymentMethod;
 use App\Enums\CustomerRepairStatus;
 use App\Exceptions\Inventory\IdempotencyConflictException;
 use App\Exceptions\Purchasing\InvalidAmountException;
-use App\Models\CashboxSession;
 use App\Models\CashIntake;
 use App\Models\CustomerRepair;
 use App\Models\CustomerRepairPayment;
@@ -137,7 +136,7 @@ class ConfirmCustomerRepairHandover
         }
 
         $intake = CashIntake::lockDisplayed(CashIntake::repairSource($locked), $cashIntakeId);
-        $this->assertCashBound($store, $intake, $feeMinor);
+        $this->assertCashBound($intake, $feeMinor);
 
         $payment = CustomerRepairPayment::query()->create([
             'store_id' => $store->id,
@@ -154,21 +153,15 @@ class ConfirmCustomerRepairHandover
             'request_fingerprint' => $fingerprint,
         ]);
 
-        if ($intake === null && CashboxSession::lockTrackingStarted($store)) {
-            throw ValidationException::withMessages(['cashbox' => __('pos.cashbox.errors.cash_intake_required')]);
-        }
-
-        if ($intake !== null) {
-            CashIntakePosting::post(
-                $actor,
-                $store,
-                $intake,
-                CashMovementType::REPAIR_CASH,
-                $feeMinor,
-                ['customer_repair_payment_id' => $payment->id],
-                $now,
-            );
-        }
+        CashIntakePosting::post(
+            $actor,
+            $store,
+            $intake,
+            CashMovementType::REPAIR_CASH,
+            $feeMinor,
+            ['customer_repair_payment_id' => $payment->id],
+            $now,
+        );
 
         $this->closeAsHandedOver($locked, $actor, $now);
 
@@ -233,14 +226,10 @@ class ConfirmCustomerRepairHandover
     /**
      * @throws ValidationException
      */
-    private function assertCashBound(Store $store, ?CashIntake $intake, int $amount): void
+    private function assertCashBound(?CashIntake $intake, int $amount): void
     {
         if ($intake === null) {
-            if (CashboxSession::trackingStarted($store)) {
-                throw ValidationException::withMessages(['cashbox' => __('pos.cashbox.errors.cash_intake_required')]);
-            }
-
-            return;
+            throw ValidationException::withMessages(['cashbox' => __('pos.cashbox.errors.cash_intake_required')]);
         }
 
         if ($intake->amountMinor() !== $amount) {

@@ -72,7 +72,11 @@
             {{ $isFiltering ? __('pos.history.summary_filtered') : __('pos.history.summary_all') }}
             <span class="font-semibold text-gray-900">{{ __('pos.history.summary_count') }} <span dir="ltr" class="tabular-nums">{{ $summary['count'] }}</span></span>
             ·
-            <span class="font-semibold text-gray-900">{{ __('pos.history.summary_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['total_minor']) }} TRY</span></span>
+            <span class="font-semibold text-gray-900">{{ __('pos.history.summary_product_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['total_minor']) }} TRY</span></span>
+            @if ($repairSummary)
+                ·
+                <span class="font-semibold text-gray-900">{{ __('pos.history.summary_repair_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($repairSummary['total_minor']) }} TRY</span></span>
+            @endif
             @if (isset($summary['tender'], $summary['match_minor']))
                 ·
                 <span class="font-semibold text-gray-900">{{ __('pos.history.summary_match', ['tender' => __('reports.sales.tender.'.$summary['tender'])]) }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['match_minor']) }} TRY</span></span>
@@ -143,4 +147,5 @@
     </div>
 
     {{ $sales->links() }}
+    {{ $repairPayments->links() }}
 </section>
