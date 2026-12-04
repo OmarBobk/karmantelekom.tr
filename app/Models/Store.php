@@ -149,6 +149,16 @@ class Store extends Model
     }
 
     /**
+     * Customer-owned phones left for repair at this store. Named for scoped route bindings ({repair}).
+     *
+     * @return HasMany<CustomerRepair, $this>
+     */
+    public function repairs(): HasMany
+    {
+        return $this->hasMany(CustomerRepair::class);
+    }
+
+    /**
      * Limit the query to stores the user may operate in.
      *
      * Admins reach every store; employees reach only stores they are assigned to;

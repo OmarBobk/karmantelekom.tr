@@ -58,6 +58,7 @@ class OperationalStoreSetupSeeder extends Seeder
         self::ALLOCATE_STOREFRONT_STOCK_PERMISSION,
         self::PUBLISH_STOREFRONT_PERMISSION,
         self::MANAGE_STOREFRONT_ORDERS_PERMISSION,
+        self::MANAGE_CUSTOMER_REPAIRS_PERMISSION,
     ];
 
     /**
@@ -65,6 +66,12 @@ class OperationalStoreSetupSeeder extends Seeder
      * role; may also be granted directly to an employee assigned to the branch.
      */
     public const MANAGE_STOREFRONT_ORDERS_PERMISSION = 'manage_storefront_orders';
+
+    /**
+     * Registering and updating customer-owned phones left for repair. Held by the owner role;
+     * may also be granted directly to an employee who already has counter access at the branch.
+     */
+    public const MANAGE_CUSTOMER_REPAIRS_PERMISSION = 'manage_customer_repairs';
 
     /**
      * Making a branch's stock eligible for the storefront: an online quantity or exact devices. Owner only.

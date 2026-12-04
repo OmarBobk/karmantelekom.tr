@@ -296,6 +296,16 @@ class StorePolicy
     }
 
     /**
+     * Determine whether the user can register and update customer-owned phones left for repair
+     * at this store. Needs the permission plus counter access (use_pos and branch assignment).
+     * The owner holds the permission through the admin role; an employee needs a direct grant.
+     */
+    public function manageCustomerRepairs(User $user, Store $store): bool
+    {
+        return $user->checkPermissionTo('manage_customer_repairs') && $this->usePos($user, $store);
+    }
+
+    /**
      * Determine whether the user can browse other branches' Store Network listings from this store.
      */
     public function discoverListings(User $user, Store $store): bool
