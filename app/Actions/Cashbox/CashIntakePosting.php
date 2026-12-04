@@ -44,9 +44,14 @@ final class CashIntakePosting
             'source_type' => $source,
             'checkout_attempt_id' => $source === CashIntakeSource::SALE ? $sourceId : null,
             'customer_id' => $source === CashIntakeSource::CUSTOMER_PAYMENT ? $sourceId : null,
+            'customer_repair_id' => $source === CashIntakeSource::CUSTOMER_REPAIR ? $sourceId : null,
             'amount' => Money::toDecimal($amountMinor),
             'status' => CashIntakeStatus::PENDING,
-            'pending_source' => $source === CashIntakeSource::SALE ? CashIntake::attemptSource($sourceId) : CashIntake::customerSource($sourceId),
+            'pending_source' => match ($source) {
+                CashIntakeSource::SALE => CashIntake::attemptSource($sourceId),
+                CashIntakeSource::CUSTOMER_PAYMENT => CashIntake::customerSource($sourceId),
+                CashIntakeSource::CUSTOMER_REPAIR => CashIntake::repairSource($sourceId),
+            },
             'request_key' => $requestKey,
             'started_by' => $actor->id,
             'started_at' => now(),
@@ -58,7 +63,7 @@ final class CashIntakePosting
      * must be row-locked and pending; a pending intake keeps its session open, so the session is
      * still the open one.
      *
-     * @param  array{sale_payment_id?: int, customer_payment_id?: int}  $source
+     * @param  array{sale_payment_id?: int, customer_payment_id?: int, customer_repair_payment_id?: int}  $source
      */
     public static function post(User $actor, Store $store, CashIntake $intake, CashMovementType $type, int $amountMinor, array $source, mixed $now): CashMovement
     {
@@ -77,6 +82,7 @@ final class CashIntakePosting
             'cash_intake_id' => $intake->id,
             'sale_payment_id' => $source['sale_payment_id'] ?? null,
             'customer_payment_id' => $source['customer_payment_id'] ?? null,
+            'customer_repair_payment_id' => $source['customer_repair_payment_id'] ?? null,
             'user_id' => $actor->id,
             'occurred_at' => $now,
         ]);

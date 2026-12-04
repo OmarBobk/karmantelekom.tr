@@ -8,12 +8,13 @@ use App\Enums\CustomerRepairStatus;
 use App\Services\Purchasing\Money;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use LogicException;
 
 /**
- * A customer-owned phone left at a branch for repair. Tracks custody and an optional TRY estimate.
- * Payment and spare parts are separate batches; this never writes inventory or cashbox rows.
+ * A customer-owned phone left at a branch for repair. Tracks custody, optional estimate/costs,
+ * and fee collection at handover. Never writes inventory rows.
  *
  * @property int $id
  * @property int $store_id
@@ -27,6 +28,8 @@ use LogicException;
  * @property string|null $accessories_received
  * @property CustomerRepairStatus $status
  * @property string|null $estimated_amount
+ * @property string|null $parts_cost
+ * @property string|null $technician_cost
  * @property int $revision
  * @property string $request_key
  * @property string $request_fingerprint
@@ -38,6 +41,13 @@ use LogicException;
  * @property Carbon|null $ready_at
  * @property int|null $closed_by
  * @property Carbon|null $closed_at
+ * @property string|null $terminal_payment_key
+ * @property string|null $terminal_payment_request_key
+ * @property string|null $terminal_payment_cleared_key
+ * @property int|null $terminal_payment_terminal_id
+ * @property string|null $terminal_payment_amount
+ * @property int|null $terminal_payment_started_by
+ * @property Carbon|null $terminal_payment_started_at
  */
 class CustomerRepair extends Model
 {
@@ -56,9 +66,12 @@ class CustomerRepair extends Model
      */
     protected $fillable = [
         'store_id', 'customer_id', 'sequence', 'reference', 'phone_model', 'imei', 'reported_fault',
-        'physical_condition', 'accessories_received', 'status', 'estimated_amount', 'revision',
-        'request_key', 'request_fingerprint', 'received_by', 'received_at', 'started_by', 'started_at',
-        'ready_by', 'ready_at', 'closed_by', 'closed_at',
+        'physical_condition', 'accessories_received', 'status', 'estimated_amount', 'parts_cost',
+        'technician_cost', 'revision', 'request_key', 'request_fingerprint', 'received_by', 'received_at',
+        'started_by', 'started_at', 'ready_by', 'ready_at', 'closed_by', 'closed_at',
+        'terminal_payment_key', 'terminal_payment_request_key', 'terminal_payment_cleared_key',
+        'terminal_payment_terminal_id', 'terminal_payment_amount', 'terminal_payment_started_by',
+        'terminal_payment_started_at',
     ];
 
     /**
@@ -84,6 +97,7 @@ class CustomerRepair extends Model
             'started_at' => 'datetime',
             'ready_at' => 'datetime',
             'closed_at' => 'datetime',
+            'terminal_payment_started_at' => 'datetime',
         ];
     }
 
@@ -97,9 +111,63 @@ class CustomerRepair extends Model
         return $this->estimated_amount === null ? null : Money::fromDecimal($this->estimated_amount);
     }
 
+    public function partsCostMinor(): ?int
+    {
+        return $this->parts_cost === null ? null : Money::fromDecimal($this->parts_cost);
+    }
+
+    public function technicianCostMinor(): ?int
+    {
+        return $this->technician_cost === null ? null : Money::fromDecimal($this->technician_cost);
+    }
+
+    /**
+     * Final fee minus recorded direct costs, or null when either cost is still unknown.
+     */
+    public function directProfitMinor(?int $feeMinor = null): ?int
+    {
+        $parts = $this->partsCostMinor();
+        $technician = $this->technicianCostMinor();
+
+        if ($parts === null || $technician === null) {
+            return null;
+        }
+
+        $fee = $feeMinor ?? $this->payment?->amountMinor();
+
+        if ($fee === null) {
+            return null;
+        }
+
+        return $fee - $parts - $technician;
+    }
+
     public function isOpen(): bool
     {
         return $this->status->isOpen();
+    }
+
+    public function hasStartedTerminalPayment(): bool
+    {
+        return $this->terminal_payment_started_at !== null;
+    }
+
+    public function terminalPaymentAmountMinor(): ?int
+    {
+        return $this->terminal_payment_amount === null ? null : Money::fromDecimal($this->terminal_payment_amount);
+    }
+
+    public function clearTerminalPaymentStart(?string $clearedKey = null): void
+    {
+        $this->forceFill([
+            'terminal_payment_cleared_key' => $clearedKey ?? $this->terminal_payment_key,
+            'terminal_payment_key' => null,
+            'terminal_payment_request_key' => null,
+            'terminal_payment_terminal_id' => null,
+            'terminal_payment_amount' => null,
+            'terminal_payment_started_by' => null,
+            'terminal_payment_started_at' => null,
+        ])->save();
     }
 
     /**
@@ -148,5 +216,37 @@ class CustomerRepair extends Model
     public function closer(): BelongsTo
     {
         return $this->belongsTo(User::class, 'closed_by');
+    }
+
+    /**
+     * @return BelongsTo<CardTerminal, $this>
+     */
+    public function terminalPaymentTerminal(): BelongsTo
+    {
+        return $this->belongsTo(CardTerminal::class, 'terminal_payment_terminal_id');
+    }
+
+    /**
+     * @return HasOne<CustomerRepairPayment, $this>
+     */
+    public function payment(): HasOne
+    {
+        return $this->hasOne(CustomerRepairPayment::class);
+    }
+
+    /**
+     * @return HasOne<CustomerRepairCardApproval, $this>
+     */
+    public function cardApproval(): HasOne
+    {
+        return $this->hasOne(CustomerRepairCardApproval::class);
+    }
+
+    public function lockCardApproval(): ?CustomerRepairCardApproval
+    {
+        return CustomerRepairCardApproval::query()
+            ->where('customer_repair_id', $this->id)
+            ->lockForUpdate()
+            ->first();
     }
 }

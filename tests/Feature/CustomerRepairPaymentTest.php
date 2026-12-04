@@ -1,0 +1,208 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature;
+
+use App\Actions\Cashbox\OpenCashboxSession;
+use App\Actions\Customers\SaveCounterCustomer;
+use App\Actions\Repairs\ConfirmCustomerRepairHandover;
+use App\Actions\Repairs\IntakeCustomerRepair;
+use App\Actions\Repairs\RecordRepairCardApproval;
+use App\Actions\Repairs\SaveCustomerRepairCosts;
+use App\Actions\Repairs\SaveCustomerRepairEstimate;
+use App\Actions\Repairs\StartRepairCashIntake;
+use App\Actions\Repairs\StartRepairTerminalPayment;
+use App\Actions\Repairs\TransitionCustomerRepair;
+use App\Enums\CashMovementType;
+use App\Enums\CustomerRepairPaymentMethod;
+use App\Enums\CustomerRepairStatus;
+use App\Livewire\Pos\RepairDetail;
+use App\Livewire\Pos\SalesHistory;
+use App\Models\CashMovement;
+use App\Models\CustomerRepair;
+use App\Models\CustomerRepairPayment;
+use App\Models\Store;
+use App\Models\User;
+use Database\Seeders\OperationalStoreSetupSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\InteractsWithPos;
+use Tests\TestCase;
+
+class CustomerRepairPaymentTest extends TestCase
+{
+    use InteractsWithPos;
+    use RefreshDatabase;
+
+    private User $cashier;
+
+    private Store $otherStore;
+
+    private User $otherCashier;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->setUpCounter();
+        $this->useEnglishLocale();
+        $this->cashier = $this->createCashier(name: 'Repair cashier');
+        $this->cashier->givePermissionTo(OperationalStoreSetupSeeder::MANAGE_CUSTOMER_REPAIRS_PERMISSION);
+        $this->otherStore = Store::factory()->create(['code' => 'KT02', 'name' => 'Karman Aksaray']);
+        $this->otherCashier = $this->createCashier($this->otherStore, name: 'KT02 cashier');
+        $this->otherCashier->givePermissionTo(OperationalStoreSetupSeeder::MANAGE_CUSTOMER_REPAIRS_PERMISSION);
+    }
+
+    #[Test]
+    public function an_authorized_employee_can_collect_cash_hand_over_and_see_direct_profit(): void
+    {
+        app(OpenCashboxSession::class)($this->owner, $this->store, '1000', null);
+        $repair = $this->readyRepair($this->cashier, estimate: '900,00');
+
+        $repair = app(SaveCustomerRepairCosts::class)($this->cashier, $this->store, $repair, '350,00', '0', $repair->revision);
+        $this->assertSame(['350.00', '0.00'], [$repair->parts_cost, $repair->technician_cost]);
+
+        $intake = app(StartRepairCashIntake::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            '900.00',
+            (string) Str::uuid(),
+        );
+        $key = (string) Str::uuid();
+        $payment = app(ConfirmCustomerRepairHandover::class)($this->cashier, $this->store, $repair, [
+            'method' => 'cash',
+            'final_fee' => '900.00',
+            'cash_intake_id' => $intake->id,
+        ], $key, $repair->revision);
+
+        $this->assertSame($payment->id, app(ConfirmCustomerRepairHandover::class)($this->cashier, $this->store, $repair->fresh(), [
+            'method' => 'cash',
+            'final_fee' => '900.00',
+            'cash_intake_id' => $intake->id,
+        ], $key, $repair->revision)->id);
+
+        $repair = $repair->fresh()->load('payment');
+        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $repair->status);
+        $this->assertSame(CustomerRepairPaymentMethod::CASH, $payment->method);
+        $this->assertSame(55000, $repair->directProfitMinor());
+        $this->assertSame(1, CustomerRepairPayment::query()->count());
+        $movement = CashMovement::query()->sole();
+        $this->assertSame([CashMovementType::REPAIR_CASH, '900.00', $payment->id], [
+            $movement->type,
+            $movement->amount,
+            $movement->customer_repair_payment_id,
+        ]);
+
+        Livewire::actingAs($this->cashier)
+            ->withQueryParams(['q' => 'KT01-CR-000001'])
+            ->test(SalesHistory::class, ['store' => $this->store])
+            ->assertSee('KT01-CR-000001', false)
+            ->assertSee(__('pos.repairs.service_entry'), false)
+            ->assertSee('900,00', false);
+    }
+
+    #[Test]
+    public function card_approval_and_handover_record_card_revenue_without_cash_movement(): void
+    {
+        $terminal = $this->createTerminal();
+        $repair = $this->readyRepair($this->cashier, estimate: '900,00');
+        $repair = app(SaveCustomerRepairCosts::class)($this->cashier, $this->store, $repair, '350,00', '0', $repair->revision);
+
+        $started = app(StartRepairTerminalPayment::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            $repair->revision,
+            (string) Str::uuid(),
+            $terminal->id,
+            '900.00',
+        );
+        $repair = $started['repair'];
+        app(RecordRepairCardApproval::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            $repair->revision,
+            (string) $repair->terminal_payment_key,
+            $terminal->id,
+            'APPR-900',
+            '900.00',
+        );
+
+        $payment = app(ConfirmCustomerRepairHandover::class)($this->cashier, $this->store, $repair->fresh(), [
+            'method' => 'card',
+            'final_fee' => '900.00',
+        ], (string) Str::uuid(), $repair->fresh()->revision);
+
+        $this->assertSame(CustomerRepairPaymentMethod::CARD, $payment->method);
+        $this->assertSame('APPR-900', $payment->terminal_reference);
+        $this->assertSame(0, CashMovement::query()->count());
+        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $repair->fresh()->status);
+    }
+
+    #[Test]
+    public function missing_cost_leaves_profit_unknown_and_transition_cannot_bypass_payment(): void
+    {
+        $repair = $this->readyRepair($this->cashier);
+        $this->assertNull($repair->directProfitMinor(90000));
+
+        $this->assertThrows(
+            fn () => app(TransitionCustomerRepair::class)(
+                $this->cashier,
+                $this->store,
+                $repair,
+                CustomerRepairStatus::HANDED_OVER,
+                $repair->revision,
+            ),
+            ValidationException::class,
+        );
+
+        Livewire::actingAs($this->cashier)
+            ->test(RepairDetail::class, ['store' => $this->store, 'repair' => $repair])
+            ->assertSee(__('pos.repairs.collect_title'), false)
+            ->assertSee(__('pos.repairs.profit_unknown'), false);
+    }
+
+    #[Test]
+    public function cross_branch_payment_actions_are_denied(): void
+    {
+        $repair = $this->readyRepair($this->cashier);
+
+        $this->assertThrows(
+            fn () => app(SaveCustomerRepairCosts::class)($this->otherCashier, $this->otherStore, $repair, '10,00', '0', $repair->revision),
+            AuthorizationException::class,
+        );
+        $this->assertThrows(
+            fn () => app(ConfirmCustomerRepairHandover::class)($this->otherCashier, $this->store, $repair, [
+                'method' => 'cash',
+                'final_fee' => '100.00',
+            ], (string) Str::uuid(), $repair->revision),
+            AuthorizationException::class,
+        );
+    }
+
+    private function readyRepair(User $actor, ?string $estimate = null): CustomerRepair
+    {
+        $customer = app(SaveCounterCustomer::class)($actor, $this->store, 'Ali Demir', '05321112233');
+        $repair = app(IntakeCustomerRepair::class)($actor, $this->store, [
+            'customer_id' => $customer->id,
+            'phone_model' => 'Samsung A14',
+            'reported_fault' => 'No power',
+            'physical_condition' => 'Fair',
+        ], (string) Str::uuid());
+
+        if ($estimate !== null) {
+            $repair = app(SaveCustomerRepairEstimate::class)($actor, $this->store, $repair, $estimate, $repair->revision);
+        }
+
+        $repair = app(TransitionCustomerRepair::class)($actor, $this->store, $repair, CustomerRepairStatus::IN_PROGRESS, $repair->revision);
+
+        return app(TransitionCustomerRepair::class)($actor, $this->store, $repair, CustomerRepairStatus::READY, $repair->revision);
+    }
+}

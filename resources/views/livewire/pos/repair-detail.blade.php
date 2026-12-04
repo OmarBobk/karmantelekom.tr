@@ -1,6 +1,9 @@
 @php
+    use App\Enums\CustomerRepairPaymentMethod;
+    use App\Enums\CustomerRepairStatus;
     use App\Models\Sale;
     use App\Services\Purchasing\LocalizedMoney;
+    $inputClass = 'block min-h-11 w-full rounded-lg border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500';
     $primaryButton = 'inline-flex min-h-11 items-center justify-center rounded-lg bg-blue-600 px-4 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-60';
     $secondaryButton = 'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-gray-700 ring-1 ring-gray-300 hover:bg-gray-50 disabled:opacity-60';
     $dangerButton = 'inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold text-red-800 ring-1 ring-red-200 hover:bg-red-50 disabled:opacity-60';
@@ -26,8 +29,14 @@
     @error('status')
         <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{{ $message }}</p>
     @enderror
+    @error('cashbox')
+        <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{{ $message }}</p>
+    @enderror
+    @error('method')
+        <p class="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{{ $message }}</p>
+    @enderror
 
-    @if ($repair->isOpen())
+    @if ($repair->isOpen() && $repair->status !== CustomerRepairStatus::READY)
         <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-blue-200">
             <p class="text-sm font-medium text-gray-700">{{ __('pos.repairs.next_action') }}</p>
             <div class="mt-3 flex flex-wrap gap-2">
@@ -38,6 +47,105 @@
                     {{ __('pos.repairs.actions.return_unrepaired') }}
                 </button>
             </div>
+        </div>
+    @elseif ($repair->status === CustomerRepairStatus::READY)
+        <div class="space-y-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-emerald-200">
+            <div>
+                <h2 class="text-lg font-semibold text-gray-900">{{ __('pos.repairs.collect_title') }}</h2>
+                <p class="mt-1 text-sm text-gray-600">{{ __('pos.repairs.collect_help') }}</p>
+            </div>
+
+            <div class="grid gap-3 sm:grid-cols-2">
+                <x-operations.money-input
+                    id="repair-final-fee"
+                    wire:model="finalFee"
+                    :label="__('pos.repairs.fields.final_fee')"
+                    error="final_fee"
+                    :placeholder="LocalizedMoney::EXAMPLE"
+                />
+                <div>
+                    <label for="repair-method" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.method') }}</label>
+                    <select id="repair-method" wire:model.live="method" class="{{ $inputClass }} mt-1" @disabled($cashIntake || $repair->hasStartedTerminalPayment() || $repair->cardApproval)">
+                        <option value="{{ CustomerRepairPaymentMethod::CASH->value }}">{{ CustomerRepairPaymentMethod::CASH->label() }}</option>
+                        <option value="{{ CustomerRepairPaymentMethod::CARD->value }}">{{ CustomerRepairPaymentMethod::CARD->label() }}</option>
+                    </select>
+                </div>
+            </div>
+
+            <p class="text-sm text-gray-800">
+                {{ __('pos.repairs.profit') }}:
+                @if ($previewProfitMinor === null)
+                    <span class="font-medium text-amber-900">{{ __('pos.repairs.profit_unknown') }}</span>
+                @else
+                    <span dir="ltr" class="font-semibold tabular-nums text-gray-900">{{ LocalizedMoney::format($previewProfitMinor) }} TRY</span>
+                @endif
+            </p>
+
+            @if ($method === CustomerRepairPaymentMethod::CASH->value)
+                @if ($cashIntake)
+                    <div class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950 ring-1 ring-emerald-300" role="status">
+                        <p class="font-semibold">{{ __('pos.repairs.cash_intake_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
+                        <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }} mt-3">
+                            {{ __('pos.repairs.confirm_cash_handover') }}
+                        </button>
+                    </div>
+                @elseif ($cashTracking)
+                    <button type="button" wire:click="startCashIntake" wire:loading.attr="disabled" wire:target="startCashIntake" class="{{ $primaryButton }}">
+                        {{ __('pos.cashbox.take_cash', ['amount' => $finalFee !== '' ? $finalFee : '—']) }}
+                    </button>
+                @else
+                    <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }}">
+                        {{ __('pos.repairs.confirm_cash_handover') }}
+                    </button>
+                @endif
+            @else
+                @if ($repair->cardApproval)
+                    <div class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950 ring-1 ring-emerald-300" role="status">
+                        <p class="font-semibold">{{ __('pos.payment.record_card') }} · <bdi dir="ltr" class="font-mono">{{ $repair->cardApproval->reference }}</bdi></p>
+                        <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }} mt-3">
+                            {{ __('pos.repairs.confirm_card_handover') }}
+                        </button>
+                    </div>
+                @elseif ($repair->hasStartedTerminalPayment())
+                    <div class="rounded-lg bg-sky-50 p-3 text-sm text-sky-950 ring-1 ring-sky-400" role="status">
+                        <p class="font-semibold">{{ __('pos.payment.terminal_pending_title') }}</p>
+                        <p class="mt-1">{{ __('pos.payment.terminal_pending_detail', [
+                            'terminal' => $repair->terminalPaymentTerminal?->displayName() ?? '—',
+                            'amount' => LocalizedMoney::format((int) $repair->terminalPaymentAmountMinor()),
+                        ]) }}</p>
+                        <div class="mt-3">
+                            <label for="repair-card-reference" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.card_reference') }}</label>
+                            <input id="repair-card-reference" type="text" dir="ltr" autocomplete="off" maxlength="40" wire:model="cardReference" class="{{ $inputClass }} mt-1 font-mono uppercase">
+                            @error('card_reference') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <button type="button" wire:click="recordCard" wire:loading.attr="disabled" wire:target="recordCard" class="{{ $primaryButton }} mt-3">
+                            {{ __('pos.repairs.record_card') }}
+                        </button>
+                    </div>
+                @else
+                    @if ($terminals->isEmpty())
+                        <p class="text-sm text-gray-700">{{ __('pos.payment.no_terminals') }}</p>
+                    @else
+                        <div>
+                            <label for="repair-card-terminal" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.terminal') }}</label>
+                            <select id="repair-card-terminal" wire:model="cardTerminalId" class="{{ $inputClass }} mt-1">
+                                <option value="">{{ __('pos.payment.choose_terminal') }}</option>
+                                @foreach ($terminals as $terminal)
+                                    <option value="{{ $terminal->id }}">{{ $terminal->displayName() }}</option>
+                                @endforeach
+                            </select>
+                            @error('card_terminal') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <button type="button" wire:click="startCard" wire:loading.attr="disabled" wire:target="startCard" class="{{ $secondaryButton }}">
+                            {{ __('pos.repairs.start_card') }}
+                        </button>
+                    @endif
+                @endif
+            @endif
+
+            <button type="button" wire:click="returnUnrepaired" wire:confirm="{{ __('pos.repairs.actions.return_unrepaired') }}" wire:loading.attr="disabled" wire:target="returnUnrepaired" class="{{ $dangerButton }}">
+                {{ __('pos.repairs.actions.return_unrepaired') }}
+            </button>
         </div>
     @endif
 
@@ -90,6 +198,70 @@
                     </p>
                 @endif
             </div>
+
+            <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
+                <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.costs') }}</h2>
+                <p class="mt-1 text-xs text-gray-600">{{ __('pos.repairs.costs_help') }}</p>
+                @if ($repair->isOpen())
+                    <form wire:submit="saveCosts" class="mt-3 space-y-3">
+                        <x-operations.money-input
+                            id="repair-parts-cost"
+                            wire:model="partsCost"
+                            :label="__('pos.repairs.fields.parts_cost')"
+                            error="parts_cost"
+                            :placeholder="LocalizedMoney::EXAMPLE"
+                        />
+                        <x-operations.money-input
+                            id="repair-technician-cost"
+                            wire:model="technicianCost"
+                            :label="__('pos.repairs.fields.technician_cost')"
+                            error="technician_cost"
+                            :placeholder="LocalizedMoney::EXAMPLE"
+                        />
+                        <button type="submit" wire:loading.attr="disabled" wire:target="saveCosts" class="{{ $secondaryButton }}">{{ __('pos.repairs.save_costs') }}</button>
+                    </form>
+                @else
+                    <dl class="mt-3 space-y-2 text-sm">
+                        <div class="flex justify-between gap-3">
+                            <dt class="text-gray-600">{{ __('pos.repairs.fields.parts_cost') }}</dt>
+                            <dd dir="ltr" class="tabular-nums text-gray-900">{{ $repair->parts_cost === null ? '—' : LocalizedMoney::format($repair->partsCostMinor()).' TRY' }}</dd>
+                        </div>
+                        <div class="flex justify-between gap-3">
+                            <dt class="text-gray-600">{{ __('pos.repairs.fields.technician_cost') }}</dt>
+                            <dd dir="ltr" class="tabular-nums text-gray-900">{{ $repair->technician_cost === null ? '—' : LocalizedMoney::format($repair->technicianCostMinor()).' TRY' }}</dd>
+                        </div>
+                        <div class="flex justify-between gap-3 border-t border-gray-100 pt-2">
+                            <dt class="font-medium text-gray-800">{{ __('pos.repairs.profit') }}</dt>
+                            <dd class="font-semibold text-gray-900">
+                                @if ($repair->directProfitMinor() === null)
+                                    {{ __('pos.repairs.profit_unknown') }}
+                                @else
+                                    <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($repair->directProfitMinor()) }} TRY</span>
+                                @endif
+                            </dd>
+                        </div>
+                    </dl>
+                @endif
+            </div>
+
+            @if ($repair->payment)
+                <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
+                    <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.payment') }}</h2>
+                    <dl class="mt-3 space-y-2 text-sm text-gray-800">
+                        <div class="flex justify-between gap-3">
+                            <dt>{{ __('pos.repairs.fields.final_fee') }}</dt>
+                            <dd dir="ltr" class="font-semibold tabular-nums">{{ LocalizedMoney::format($repair->payment->amountMinor()) }} TRY</dd>
+                        </div>
+                        <div class="flex justify-between gap-3">
+                            <dt>{{ __('pos.repairs.fields.method') }}</dt>
+                            <dd>{{ $repair->payment->method->label() }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-gray-600">{{ __('pos.repairs.closed_by', ['name' => $repair->payment->receiver?->name, 'time' => Sale::displayTime($repair->payment->received_at)]) }}</dt>
+                        </div>
+                    </dl>
+                </div>
+            @endif
 
             <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
                 <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.timeline') }}</h2>

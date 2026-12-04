@@ -563,18 +563,26 @@ These workflows must preserve the original sale and create traceable corrective 
 - **Unknown cost.** When recorded cost is unknown or not TRY-known, only the existing permission / device-minimum floor applies (unknown never becomes a fake zero cost).
 - **Cost visibility.** No cost or margin figures on POS (including the owner counter), receipts, public pages, or existing CSVs. The dialog may raise the unlabeled “lowest allowed unit price” when the cost floor binds; it must not label or display a cost/margin amount.
 
-### 9.8 Customer repairs (custody; decided 2026-12-03)
+### 9.8 Customer repairs (custody and handover payment; decided 2026-12-03 / 2026-12-04)
 
 Customer-owned phones left at a branch for repair are a **separate** operational workflow from store-owned used-device repairs (§6.3 / `device_repairs`).
 
-**Approved batch 1 (custody only):**
+**Approved batch 1 (custody):**
 
 - Branch screens under `/pos/{store}/repairs`: open/closed list with server pagination and search (reference, customer name or phone, model, IMEI), intake, detail, and an 80 mm intake ticket.
 - Intake records: branch customer (existing counter search/create), phone model, reported fault, physical condition; optional IMEI (leading zeros preserved) and accessories. One save issues a stable per-branch reference (`KT01-CR-000001`). Retry with the same request key returns the same job.
-- Status flow: Received → In progress → Ready → Handed over. Any open job may Close as Returned unrepaired. Closed jobs are read-only. Forms carry a revision; stale updates are refused.
-- Optional TRY estimate on open jobs (localized money input). **Payment collection and cashbox posting are the next batch** — this batch does not write sales, inventory movements, or cashbox rows.
+- Status flow: Received → In progress → Ready. Any open job may Close as Returned unrepaired. Closed jobs are read-only. Forms carry a revision; stale updates are refused.
+- Optional TRY estimate on open jobs (localized money input).
 - Access: `manage_customer_repairs` plus existing POS access (`use_pos` and branch assignment). The owner holds the permission through the admin role; employees need a direct grant. Every route and action re-checks branch and customer scope, including print.
 - Spare-parts inventory consumption stays out of scope.
+
+**Approved batch 2 (payment at handover; decided 2026-12-04):**
+
+- From a **ready** job, authorized staff use **Collect and hand over** (`تحصيل وتسليم`). Prefill the final TRY fee from the estimate when present; the fee is editable. Record actual parts cost and technician cost when known. Direct profit = final fee − parts − technician. An unrecorded cost leaves profit unknown; an explicit zero is valid.
+- Collect the **full** fee at handover by cash or card. Cash reuses pending intake + open cashbox session; posting the repair payment, one cashbox inflow (`repair_cash`), and handover is atomic. Card reuses terminal start / approval / owner recovery safeguards; approved card proceeds are recorded as card revenue (no cash movement).
+- The fee appears in branch sales history as a **service entry** linked to the repair reference, preserving fee, method, time, and employee. Actual cash disbursements for parts use the existing expense workflow with the repair reference for traceability; entering a parts cost on the job is for profit calculation only and does not post stock or expenses.
+- Hand-over cannot bypass fee confirmation: `TransitionCustomerRepair` refuses Ready → Handed over. Returned unrepaired stays usable without payment. Historical settlement of already-closed jobs needs its own approved procedure.
+- Access for costs, profit, collect, and hand over matches batch 1: owner and employees with `manage_customer_repairs` + `use_pos` + branch access, enforced on the server for reads and writes.
 
 ---
 

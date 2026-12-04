@@ -1396,16 +1396,24 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 - **Scope.** One focused PR on the counter scan field: background compact product index in Alpine, local suggestions while typing, authorized lightweight server fallback, Enter/click still using existing scan/chooser authority. No schema change, no cart/checkout change beyond selection entry.
 - **Status.** Merged on `main` as PR #40 (`545361d`). Application deployment remains environment-specific.
 
-### Customer Repairs batch 1: custody (branch `feature/customer-repairs`; review, Omar’s acceptance, merge, and application deployment **pending**)
+### Customer Repairs batch 1: custody (merged through PR #43 as `de05259`; application deployment **pending**)
 
-- **Place in plan.** New operational phase separate from Phase 4 store-owned `device_repairs`. Spec §9.8. Payment/cashbox collection is the next batch.
+- **Place in plan.** New operational phase separate from Phase 4 store-owned `device_repairs`. Spec §9.8.
 - **Operator question.** Which customer phones are in custody at this branch, and what is the next action?
-- **Scope.** One PR: `customer_repairs` + per-store reference sequence; POS list (open/closed, search, pagination), intake (reuse counter customer search/create), detail (estimate + status flow + return unrepaired), 80 mm ticket. Permission `manage_customer_repairs` with `use_pos` and branch access. No inventory, sales, or cashbox writes. No spare-parts consumption.
-- **Implementation notes.** Actions `IntakeCustomerRepair`, `SaveCustomerRepairEstimate`, `TransitionCustomerRepair`; Livewire `RepairList` / `RepairIntake` / `RepairDetail`; `RepairTicketController`. References `KT01-CR-000001`. Intake request-key replay; status/estimate advance `revision` and refuse stale forms. Migration `2026_12_03_200414_create_customer_repairs_table`.
-- **Verification (PHP).** `CustomerRepairTest` + updated `OperationalStoreSetupSeederTest`. Covers KT01 employee walkthrough (intake without IMEI, retry, ticket, estimate, ready, handover), return unrepaired, cross-branch denial, stale transition, zero inventory/sales/cashbox writes. Pint dirty passed.
-- **Browser evidence (local XAMPP proxy → `php artisan serve :8000`; local `dev.store`).** Arabic RTL 1440: list empty state, intake success with `KT01-CR-000001`, detail next-action “بدء العمل”. English LTR 1440 detail (title/locale English). English intake at 390px checked. Omar’s employee walkthrough remains **pending**.
-- **Deployment (Omar).** After merge: apply the additive migration; rerun `OperationalStoreSetupSeeder` (grants the permission to `admin`); grant `manage_customer_repairs` directly to employees who should use the screens (they also need `use_pos` and branch assignment).
-- **Omar try URL.** `http://sub.dev.store/pos/1/repairs` (branch checked out). Login: `http://dev.store/login`.
+- **Scope.** `customer_repairs` + per-store reference sequence; POS list/intake/detail/ticket; `manage_customer_repairs` with `use_pos` and branch access. No inventory/sales/cashbox in batch 1.
+- **Deployment (Omar).** Apply additive migrations including `received_at` ON UPDATE removal; grant `manage_customer_repairs` to employees who need the screens.
+
+### Customer Repairs batch 2: payment at handover (branch `feature/customer-repair-payments`; review, Omar’s acceptance, merge, and application deployment **pending**)
+
+- **Place in plan.** Spec §9.8 batch 2. Builds on custody.
+- **Operator question.** From a ready repair, can I record direct costs, collect the full fee, hand over the device, and later find that fee by repair reference with direct profit?
+- **Out of scope.** Spare-parts stock consumption; historical settlement of already-closed unpaid jobs; mixed cash+card on one repair.
+- **Scope.** One PR: costs on the job; Collect and hand over on ready detail; cash intake source `customer_repair` + movement type `repair_cash`; card start/approval/recovery on the repair; one `customer_repair_payments` row per repair; sales history service entries; block free Ready → Handed over.
+- **Implementation notes.** Actions `SaveCustomerRepairCosts`, `StartRepairCashIntake`, `StartRepairTerminalPayment`, `RecordRepairCardApproval`, `ConfirmCustomerRepairHandover`, `ResolveRepairTerminalPayment`; migration `2026_12_04_195247_add_customer_repair_payments_and_costs`. Employees with `manage_customer_repairs` may collect and see profit within their branch (approved).
+- **Verification (PHP).** `CustomerRepairPaymentTest`, `CustomerRepairPaymentConcurrencyTest`, updated `CustomerRepairTest`, `CashboxSessionTest` regression — 22 passed (172 assertions). Pint dirty passed.
+- **Browser.** Arabic RTL collect/handover on repair detail; English LTR; mobile width — **pending** (Boost URL / browser automation unavailable this run).
+- **Deployment (Omar).** After merge: apply `2026_12_04_195247_add_customer_repair_payments_and_costs` on the application database (forward; widens cash intake/movement CHECKs). No seeder change required beyond batch 1 permission grants.
+- **Omar try URL.** `http://sub.dev.store/pos/1/repairs` → open a ready job → تحصيل وتسليم.
 
 ---
 

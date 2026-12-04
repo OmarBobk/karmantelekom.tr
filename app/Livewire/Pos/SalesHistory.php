@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Livewire\Pos;
 
+use App\Enums\CustomerRepairPaymentMethod;
 use App\Livewire\Pos\Concerns\UsesPosLocale;
+use App\Models\CustomerRepairPayment;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Services\Reporting\LocalDateRange;
@@ -14,6 +16,7 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator as EmptyPaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\Url;
@@ -22,7 +25,8 @@ use Livewire\WithPagination;
 
 /**
  * Completed sales in one store: employees see their own, the owner sees all.
- * Search matches the sale number, a sold device identifier, a product, or a card reference.
+ * Search matches the sale number, a sold device identifier, a product, a card reference, or a
+ * repair intake reference for service fees.
  *
  * The period is an inclusive range of Istanbul dates (from/to). The legacy single-day
  * ?date= link applies only when neither from nor to is given; a single bound means that day.
@@ -118,6 +122,7 @@ class SalesHistory extends Component
         if ($rangeError !== null) {
             $sales = new EmptyPaginator([], 0, 25);
             $summary = null;
+            $repairPayments = collect();
         } else {
             $filtered = SalesCsv::query(auth()->user(), $store, $this->search, $from, $to, $tender, $fromAt, $toAt);
             $summary = $seesAll
@@ -126,11 +131,15 @@ class SalesHistory extends Component
                     : Sale::recordedSummary($filtered->clone()))
                 : null;
             $sales = $this->page($filtered);
+            $repairPayments = $tender === RecordedSalesReport::TENDER_CREDIT
+                ? collect()
+                : $this->repairPayments($store, $from, $to, $tender, $fromAt, $toAt);
         }
 
         return view('livewire.pos.sales-history', [
             'store' => $store,
             'sales' => $sales,
+            'repairPayments' => $repairPayments,
             'summary' => $summary,
             'rangeError' => $rangeError,
             'seesAll' => $seesAll,
@@ -142,6 +151,38 @@ class SalesHistory extends Component
             'isFiltering' => Str::trim($this->search) !== '' || $from !== '' || $tender !== '' || $fromAt !== '' || $toAt !== '',
             ...$this->localeViewData(),
         ])->layout('layouts.pos', ['posStore' => $store])->title(__('pos.history.title'));
+    }
+
+    /**
+     * Repair fees in the same branch/window as sales history, including search by intake reference.
+     *
+     * @return Collection<int, CustomerRepairPayment>
+     */
+    private function repairPayments(Store $store, string $from, string $to, string $tender, string $fromAt, string $toAt): Collection
+    {
+        $term = Str::trim($this->search);
+        $like = '%'.addcslashes($term, '%_\\').'%';
+        $interval = SalesCsv::resolvedInterval($fromAt, $toAt);
+
+        return CustomerRepairPayment::query()
+            ->visibleTo(auth()->user(), $store)
+            ->with(['repair:id,store_id,reference,customer_id', 'repair.customer:id,name,phone_normalized', 'receiver:id,name'])
+            ->when($term !== '', fn ($query) => $query->where(fn ($inner) => $inner
+                ->where('terminal_reference', $term)
+                ->orWhereHas('repair', fn ($repairs) => $repairs->where('reference', 'like', $like))))
+            ->when($interval !== null, fn ($query) => $query
+                ->where('received_at', '>=', $interval[0])
+                ->where('received_at', '<', $interval[1]))
+            ->when($interval === null && $from !== '', function ($query) use ($from, $to) {
+                [$start, $end] = LocalDateRange::utcBounds(LocalDateRange::date($from), LocalDateRange::date($to));
+                $query->where('received_at', '>=', $start)->where('received_at', '<', $end);
+            })
+            ->when($tender === RecordedSalesReport::TENDER_CASH, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CASH))
+            ->when($tender === RecordedSalesReport::TENDER_CARD, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CARD))
+            ->latest('received_at')
+            ->latest('id')
+            ->limit(25)
+            ->get();
     }
 
     /**

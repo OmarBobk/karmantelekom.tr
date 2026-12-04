@@ -10,6 +10,7 @@ use App\Enums\CashIntakeStatus;
 use App\Models\CashIntake;
 use App\Models\CheckoutAttempt;
 use App\Models\Customer;
+use App\Models\CustomerRepair;
 use App\Models\Store;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -24,7 +25,7 @@ use Illuminate\Validation\ValidationException;
  *
  * Use it after confirming the cash was not kept (never taken, or handed back). A released sale
  * intake unfreezes its checkout unless a card payment holds it, so the cashier can edit, cancel,
- * or bind cash again. Lock order: the source (attempt or customer row), then the intake.
+ * or bind cash again. Lock order: the source (attempt, customer, or repair row), then the intake.
  */
 class ReleaseCashIntake
 {
@@ -48,8 +49,10 @@ class ReleaseCashIntake
 
             if ($intake->source_type === CashIntakeSource::SALE) {
                 $attempt = CheckoutAttempt::query()->whereKey($intake->checkout_attempt_id)->lockForUpdate()->firstOrFail();
-            } else {
+            } elseif ($intake->source_type === CashIntakeSource::CUSTOMER_PAYMENT) {
                 Customer::query()->whereKey($intake->customer_id)->lockForUpdate()->firstOrFail();
+            } else {
+                CustomerRepair::query()->whereKey($intake->customer_repair_id)->lockForUpdate()->firstOrFail();
             }
 
             $locked = CashIntake::query()->whereKey($intake->id)->lockForUpdate()->firstOrFail();
@@ -85,6 +88,7 @@ class ReleaseCashIntake
                     'source_type' => $locked->source_type->value,
                     'checkout_attempt_id' => $locked->checkout_attempt_id,
                     'customer_id' => $locked->customer_id,
+                    'customer_repair_id' => $locked->customer_repair_id,
                     'amount' => $locked->amount,
                     'started_by' => $locked->started_by,
                     'started_at' => $locked->started_at->toIso8601String(),

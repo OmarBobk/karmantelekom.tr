@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Enums;
 
 /**
- * Custody status of a customer-owned phone left for repair. Payment is tracked separately later.
+ * Custody status of a customer-owned phone left for repair. Ready → handed over requires fee collection.
  */
 enum CustomerRepairStatus: string
 {
@@ -51,7 +51,7 @@ enum CustomerRepairStatus: string
         return match ($this) {
             self::RECEIVED => __('pos.repairs.actions.start'),
             self::IN_PROGRESS => __('pos.repairs.actions.mark_ready'),
-            self::READY => __('pos.repairs.actions.hand_over'),
+            self::READY => __('pos.repairs.actions.collect_and_hand_over'),
             self::HANDED_OVER, self::RETURNED_UNREPAIRED => __('pos.repairs.actions.closed'),
         };
     }

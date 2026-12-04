@@ -14,8 +14,9 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Advance an open customer repair along Received → In progress → Ready → Handed over, or close it
- * as returned unrepaired from any open status. Rejects stale revisions.
+ * Advance an open customer repair along Received → In progress → Ready, or close it as returned
+ * unrepaired from any open status. Hand-over with payment uses ConfirmCustomerRepairHandover.
+ * Rejects stale revisions.
  */
 class TransitionCustomerRepair
 {
@@ -58,10 +59,13 @@ class TransitionCustomerRepair
                 return $locked->fresh();
             }
 
+            if ($to === CustomerRepairStatus::HANDED_OVER) {
+                throw ValidationException::withMessages(['status' => __('pos.repairs.errors.handover_requires_payment')]);
+            }
+
             $allowed = match ($from) {
                 CustomerRepairStatus::RECEIVED => CustomerRepairStatus::IN_PROGRESS,
                 CustomerRepairStatus::IN_PROGRESS => CustomerRepairStatus::READY,
-                CustomerRepairStatus::READY => CustomerRepairStatus::HANDED_OVER,
                 default => null,
             };
 
@@ -80,10 +84,6 @@ class TransitionCustomerRepair
                 CustomerRepairStatus::READY => tap($locked, function (CustomerRepair $repair) use ($actor, $now): void {
                     $repair->ready_by = $actor->id;
                     $repair->ready_at = $now;
-                }),
-                CustomerRepairStatus::HANDED_OVER => tap($locked, function (CustomerRepair $repair) use ($actor, $now): void {
-                    $repair->closed_by = $actor->id;
-                    $repair->closed_at = $now;
                 }),
                 default => null,
             };
