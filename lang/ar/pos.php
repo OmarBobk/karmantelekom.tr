@@ -44,6 +44,8 @@ return [
         'another' => 'تسجيل أخرى',
         'back_to_list' => 'العودة إلى الصيانة',
         'copy_reference' => 'نسخ الرقم',
+        'copied_reference' => 'تم النسخ',
+        'copy_manual' => 'الحافظة غير متاحة هنا. حدّد الرقم وانسخه يدويًا:',
         'reference_ready' => 'أعطِ هذا الرقم للزبون.',
         'timeline' => 'النشاط',
         'fields' => [

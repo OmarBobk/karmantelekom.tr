@@ -28,6 +28,7 @@ use App\Actions\Inventory\ReverseDeviceCost;
 use App\Actions\Pos\FinalizeCheckout;
 use App\Actions\Pos\RecordCardApproval;
 use App\Actions\Pos\StartTerminalPayment;
+use App\Actions\Repairs\IntakeCustomerRepair;
 use App\Enums\InspectionOutcome;
 use App\Enums\SalePaymentMethod;
 use App\Enums\UnitStatus;
@@ -150,6 +151,16 @@ try {
             $payment = app(RecordCustomerPayment::class)($actor, $store, Customer::query()->findOrFail($payload['customer_id']), $payload['input'], $payload['key']);
 
             return ['status' => 'ok', 'payment_id' => $payment->id, 'created' => $payment->wasRecentlyCreated];
+        })(),
+        'customer_repair_intake' => (function () use ($actor, $store, $payload): array {
+            $repair = app(IntakeCustomerRepair::class)($actor, $store, $payload['input'], $payload['key']);
+
+            return [
+                'status' => 'ok',
+                'repair_id' => $repair->id,
+                'reference' => $repair->reference,
+                'created' => $repair->wasRecentlyCreated,
+            ];
         })(),
         'cash_intake' => (function () use ($actor, $store, $payload): array {
             $intake = app(StartSaleCashIntake::class)($actor, $store, $payload['attempt_key'], $payload['revision'], $payload['request_key']);

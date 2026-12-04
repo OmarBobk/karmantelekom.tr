@@ -44,6 +44,8 @@ return [
         'another' => 'Register another',
         'back_to_list' => 'Back to repairs',
         'copy_reference' => 'Copy reference',
+        'copied_reference' => 'Copied',
+        'copy_manual' => 'Clipboard is unavailable here. Select and copy the reference:',
         'reference_ready' => 'Give this reference to the customer.',
         'timeline' => 'Activity',
         'fields' => [

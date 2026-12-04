@@ -17,16 +17,48 @@
         <div class="space-y-4 rounded-xl bg-white p-4 shadow-sm ring-1 ring-emerald-200" role="status">
             <p class="text-sm font-medium text-emerald-900">{{ __('pos.repairs.reference_ready') }}</p>
             <p dir="ltr" class="break-all font-mono text-3xl font-bold tracking-wide text-gray-900">{{ $created->reference }}</p>
-            <div class="flex flex-wrap gap-2">
-                <button
-                    type="button"
-                    class="{{ $secondaryButton }}"
-                    x-data
-                    x-on:click="navigator.clipboard.writeText(@js($created->reference))"
-                >{{ __('pos.repairs.copy_reference') }}</button>
+            <div
+                class="flex flex-wrap gap-2"
+                x-data="{
+                    reference: @js($created->reference),
+                    copied: false,
+                    manual: false,
+                    async copy() {
+                        this.manual = false;
+                        this.copied = false;
+                        try {
+                            if (! navigator.clipboard || ! window.isSecureContext) {
+                                throw new Error('clipboard unavailable');
+                            }
+                            await navigator.clipboard.writeText(this.reference);
+                            this.copied = true;
+                            setTimeout(() => this.copied = false, 2000);
+                        } catch (e) {
+                            this.manual = true;
+                            this.$nextTick(() => this.$refs.manual?.focus());
+                        }
+                    },
+                }"
+            >
+                <button type="button" class="{{ $secondaryButton }}" x-on:click="copy()">
+                    <span x-text="copied ? @js(__('pos.repairs.copied_reference')) : @js(__('pos.repairs.copy_reference'))"></span>
+                </button>
                 <a href="{{ route('pos.repairs.ticket', [$store, $created, 'print' => 1]) }}" target="_blank" class="{{ $primaryButton }}">{{ __('pos.repairs.print_ticket') }}</a>
                 <a href="{{ route('pos.repairs.show', [$store, $created]) }}" class="{{ $secondaryButton }}">{{ __('pos.repairs.open_job') }}</a>
                 <a href="{{ route('pos.repairs.create', $store) }}" class="{{ $secondaryButton }}">{{ __('pos.repairs.another') }}</a>
+                <div x-cloak x-show="manual" class="basis-full">
+                    <label for="repair-reference-manual" class="block text-sm font-medium text-amber-900">{{ __('pos.repairs.copy_manual') }}</label>
+                    <input
+                        id="repair-reference-manual"
+                        x-ref="manual"
+                        type="text"
+                        readonly
+                        dir="ltr"
+                        :value="reference"
+                        x-on:focus="$event.target.select()"
+                        class="mt-1 block min-h-11 w-full rounded-lg border-amber-300 bg-amber-50 font-mono text-base font-semibold text-gray-900 shadow-sm focus:border-blue-500 focus:ring-blue-500"
+                    >
+                </div>
             </div>
         </div>
     @else

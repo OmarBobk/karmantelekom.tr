@@ -38,7 +38,9 @@ return new class extends Migration
             $table->string('request_key', 64)->unique();
             $table->char('request_fingerprint', 64);
             $table->foreignId('received_by')->constrained('users')->restrictOnDelete();
-            $table->timestamp('received_at');
+            // useCurrent() avoids MariaDB ON UPDATE CURRENT_TIMESTAMP on the first NOT NULL timestamp
+            // when explicit_defaults_for_timestamp=OFF (see forward migration for installed copies).
+            $table->timestamp('received_at')->useCurrent();
             $table->foreignId('started_by')->nullable()->constrained('users')->restrictOnDelete();
             $table->timestamp('started_at')->nullable();
             $table->foreignId('ready_by')->nullable()->constrained('users')->restrictOnDelete();

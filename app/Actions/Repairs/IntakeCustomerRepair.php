@@ -102,13 +102,24 @@ class IntakeCustomerRepair
                     return $this->replay($existing, $actor, $fingerprint);
                 }
 
+                // Sequence before customer: one branch-wide lock order. Lock first, re-check the
+                // request key, then increment so a concurrent replay does not burn a number.
+                $sequenceRow = $this->lockSequence($store);
+                $existing = CustomerRepair::query()->where('request_key', $key)->first();
+
+                if ($existing !== null) {
+                    return $this->replay($existing, $actor, $fingerprint);
+                }
+
                 $customer = Customer::query()->whereKey($customerId)->lockForUpdate()->first();
 
                 if ($customer === null || $customer->store_id !== $store->id) {
                     throw ValidationException::withMessages(['customer_id' => __('pos.repairs.errors.customer_unavailable')]);
                 }
 
-                $sequence = $this->nextSequence($store);
+                $sequenceRow->last_number++;
+                $sequenceRow->save();
+                $sequence = $sequenceRow->last_number;
                 $now = now();
 
                 return CustomerRepair::query()->create([
@@ -129,7 +140,7 @@ class IntakeCustomerRepair
                     'received_by' => $actor->id,
                     'received_at' => $now,
                 ]);
-            });
+            }, 5);
         } catch (UniqueConstraintViolationException $exception) {
             $existing = CustomerRepair::query()->where('request_key', $key)->first();
 
@@ -151,19 +162,27 @@ class IntakeCustomerRepair
         return $imei === '' ? null : $imei;
     }
 
-    private function nextSequence(Store $store): int
+    /**
+     * Same first-use idea as FinalizeCheckout / SaleNumberSequence (insertOrIgnore + lock).
+     * Lock an existing row first so concurrent waiters never mix INSERT IGNORE with FOR UPDATE
+     * on the same key (MariaDB can deadlock that pair). Insert only when the branch has none.
+     */
+    private function lockSequence(Store $store): CustomerRepairNumberSequence
     {
-        $row = CustomerRepairNumberSequence::query()->whereKey($store->id)->lockForUpdate()->first();
+        $sequence = CustomerRepairNumberSequence::query()->whereKey($store->id)->lockForUpdate()->first();
 
-        if ($row === null) {
-            CustomerRepairNumberSequence::query()->create(['store_id' => $store->id, 'last_number' => 0]);
-            $row = CustomerRepairNumberSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
+        if ($sequence !== null) {
+            return $sequence;
         }
 
-        $row->last_number++;
-        $row->save();
+        CustomerRepairNumberSequence::query()->insertOrIgnore([
+            'store_id' => $store->id,
+            'last_number' => 0,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
-        return $row->last_number;
+        return CustomerRepairNumberSequence::query()->whereKey($store->id)->lockForUpdate()->firstOrFail();
     }
 
     /**
