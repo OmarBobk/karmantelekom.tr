@@ -83,19 +83,36 @@
 
             @if ($method === CustomerRepairPaymentMethod::CASH->value)
                 @if ($cashIntake)
-                    <div class="rounded-lg bg-emerald-50 p-3 text-sm text-emerald-950 ring-1 ring-emerald-300" role="status">
-                        <p class="font-semibold">{{ __('pos.repairs.cash_intake_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
+                    <div
+                        wire:key="repair-cash-intake-{{ $cashIntake->id }}"
+                        data-cash-intake="{{ $takeCashNow ? 'take' : 'verify' }}"
+                        @class([
+                            'rounded-lg p-3 text-sm ring-2',
+                            'bg-sky-50 text-sky-950 ring-sky-500' => $takeCashNow,
+                            'bg-amber-50 text-amber-950 ring-amber-500' => ! $takeCashNow,
+                        ])
+                        role="status"
+                        aria-live="polite"
+                    >
+                        <p class="text-base font-semibold">{{ __('pos.cashbox.intake_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
+                        <p class="mt-1">{{ $takeCashNow
+                            ? __('pos.cashbox.intake_detail')
+                            : __('pos.cashbox.intake_verify', ['amount' => LocalizedMoney::format($cashIntake->amountMinor()), 'time' => Sale::displayTime($cashIntake->started_at)]) }}</p>
+                        <p class="mt-1 text-xs">{{ __('pos.cashbox.intake_release_hint') }}</p>
                         <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }} mt-3">
                             {{ __('pos.repairs.confirm_cash_handover') }}
                         </button>
                     </div>
-                @elseif ($cashTracking)
-                    <button type="button" wire:click="startCashIntake" wire:loading.attr="disabled" wire:target="startCashIntake" class="{{ $primaryButton }}">
-                        {{ __('pos.cashbox.take_cash', ['amount' => $finalFee !== '' ? $finalFee : '—']) }}
-                    </button>
+                @elseif ($cashSessionOpen)
+                    <div>
+                        <button type="button" wire:click="startCashIntake" wire:loading.attr="disabled" wire:target="startCashIntake" class="{{ $primaryButton }}">
+                            {{ __('pos.cashbox.take_cash', ['amount' => $finalFee !== '' ? $finalFee : '—']) }}
+                        </button>
+                        <p class="mt-1 text-xs text-gray-600">{{ __('pos.cashbox.take_cash_help') }}</p>
+                    </div>
                 @else
-                    <p class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-200">
-                        {{ __('pos.counter_no_session') }}
+                    <p class="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-950 ring-1 ring-amber-300" role="status">
+                        {{ __('pos.cashbox.counter_no_session') }}
                     </p>
                 @endif
             @else
@@ -107,12 +124,32 @@
                         </button>
                     </div>
                 @elseif ($repair->hasStartedTerminalPayment())
-                    <div class="rounded-lg bg-sky-50 p-3 text-sm text-sky-950 ring-1 ring-sky-400" role="status">
-                        <p class="font-semibold">{{ __('pos.payment.terminal_pending_title') }}</p>
-                        <p class="mt-1">{{ __('pos.payment.terminal_pending_detail', [
-                            'terminal' => $repair->terminalPaymentTerminal?->displayName() ?? '—',
+                    @php
+                        $pendingPayment = [
                             'amount' => LocalizedMoney::format((int) $repair->terminalPaymentAmountMinor()),
-                        ]) }}</p>
+                            'terminal' => $repair->terminalPaymentTerminal?->displayName() ?? '—',
+                        ];
+                    @endphp
+                    <div
+                        wire:key="repair-terminal-payment-{{ $repair->terminal_payment_key }}"
+                        data-terminal-payment="{{ $chargeNow ? 'charge' : 'verify' }}"
+                        @class([
+                            'rounded-lg p-3 text-sm ring-2',
+                            'bg-sky-50 text-sky-950 ring-sky-500' => $chargeNow,
+                            'bg-amber-50 text-amber-950 ring-amber-500' => ! $chargeNow,
+                        ])
+                        role="status"
+                        aria-live="polite"
+                    >
+                        @if ($chargeNow)
+                            <p class="text-base font-semibold">{{ __('pos.payment.terminal_pending_title') }}</p>
+                            <p class="mt-1">{{ __('pos.payment.terminal_pending_detail', $pendingPayment) }}</p>
+                        @else
+                            <p class="text-base font-semibold">{{ __('pos.payment.terminal_verify_title') }}</p>
+                            <p class="mt-1">{{ __('pos.payment.terminal_verify_detail', $pendingPayment) }}</p>
+                            <p class="mt-1 font-semibold">{{ __('pos.payment.do_not_charge_again') }}</p>
+                        @endif
+                        <p class="mt-1">{{ __('pos.payment.terminal_pending_help') }}</p>
                         <div class="mt-3">
                             <label for="repair-card-reference" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.card_reference') }}</label>
                             <input id="repair-card-reference" type="text" dir="ltr" autocomplete="off" maxlength="40" wire:model="cardReference" class="{{ $inputClass }} mt-1 font-mono uppercase">
@@ -122,7 +159,7 @@
                             {{ __('pos.repairs.record_card') }}
                         </button>
                         @if ($canResolveTerminal)
-                            <form wire:submit="resolveTerminalPayment" class="mt-4 space-y-3 border-t border-sky-200 pt-4">
+                            <form wire:submit="resolveTerminalPayment" class="mt-4 space-y-3 border-t border-sky-200/70 pt-4">
                                 <div>
                                     <label for="repair-terminal-outcome" class="block text-sm font-medium text-gray-800">{{ __('pos.fields.terminal_outcome') }}</label>
                                     <select id="repair-terminal-outcome" wire:model="terminalOutcome" class="{{ $inputClass }} mt-1">

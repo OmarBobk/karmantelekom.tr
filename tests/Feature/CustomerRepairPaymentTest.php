@@ -9,6 +9,7 @@ use App\Actions\Customers\SaveCounterCustomer;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
 use App\Actions\Repairs\IntakeCustomerRepair;
 use App\Actions\Repairs\RecordRepairCardApproval;
+use App\Actions\Repairs\ResolveRepairTerminalPayment;
 use App\Actions\Repairs\SaveCustomerRepairCosts;
 use App\Actions\Repairs\SaveCustomerRepairEstimate;
 use App\Actions\Repairs\StartRepairCashIntake;
@@ -194,6 +195,65 @@ class CustomerRepairPaymentTest extends TestCase
             ], (string) Str::uuid(), $repair->revision),
             AuthorizationException::class,
         );
+    }
+
+    #[Test]
+    public function an_old_recovery_form_cannot_clear_a_replacement_terminal_attempt(): void
+    {
+        $terminal = $this->createTerminal();
+        $repair = $this->readyRepair($this->cashier, estimate: '900,00');
+
+        $ownerPage = Livewire::actingAs($this->owner)
+            ->test(RepairDetail::class, ['store' => $this->store, 'repair' => $repair])
+            ->set('method', 'card')
+            ->set('finalFee', '900,00')
+            ->set('cardTerminalId', (string) $terminal->id)
+            ->call('startCard')
+            ->assertSee(__('pos.payment.terminal_pending_title'))
+            ->assertSeeHtml('data-terminal-payment="charge"');
+
+        $startA = $repair->fresh()->terminal_payment_key;
+        $ownerPage->assertSet('resolvePaymentKey', $startA)
+            ->assertSet('displayedPaymentKey', $startA)
+            ->assertSet('chargeInstructedFor', $startA);
+
+        app(ResolveRepairTerminalPayment::class)(
+            $this->owner,
+            $this->store,
+            $repair->fresh(),
+            $startA,
+            'no_charge',
+            null,
+            'Terminal declined',
+        );
+
+        $replacement = app(StartRepairTerminalPayment::class)(
+            $this->cashier,
+            $this->store,
+            $repair->fresh(),
+            $repair->fresh()->revision,
+            (string) Str::uuid(),
+            $terminal->id,
+            '900.00',
+        );
+        $startB = $replacement['repair']->terminal_payment_key;
+        $this->assertNotSame($startA, $startB);
+
+        $ownerPage->assertSet('resolvePaymentKey', $startA)
+            ->set('terminalOutcome', 'no_charge')
+            ->set('voidNote', 'Trying to clear the old attempt')
+            ->call('resolveTerminalPayment')
+            ->assertHasErrors('method')
+            ->assertSet('resolvePaymentKey', $startB)
+            ->assertSet('displayedPaymentKey', $startB)
+            ->assertSet('chargeInstructedFor', null)
+            ->assertSee(__('pos.payment.terminal_verify_title'))
+            ->assertSee(__('pos.payment.do_not_charge_again'))
+            ->assertSeeHtml('data-terminal-payment="verify"')
+            ->assertDontSee(__('pos.payment.terminal_pending_title'));
+
+        $this->assertSame($startB, $repair->fresh()->terminal_payment_key);
+        $this->assertTrue($repair->fresh()->hasStartedTerminalPayment());
     }
 
     private function readyRepair(User $actor, ?string $estimate = null): CustomerRepair

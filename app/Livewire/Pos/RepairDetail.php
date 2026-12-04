@@ -54,6 +54,22 @@ class RepairDetail extends Component
     #[Locked]
     public string $terminalRequestKey = '';
 
+    /** The terminal payment start the approval and recovery forms show and are bound to. */
+    #[Locked]
+    public ?string $displayedPaymentKey = null;
+
+    /** The one start this page confirmed as new; only then may staff be told to charge. */
+    #[Locked]
+    public ?string $chargeInstructedFor = null;
+
+    /** The terminal payment start the owner's recovery form is bound to. */
+    #[Locked]
+    public ?string $resolvePaymentKey = null;
+
+    /** The one cash intake this page confirmed as new; only then is staff told to take the cash. */
+    #[Locked]
+    public ?int $cashInstructedFor = null;
+
     #[Locked]
     public ?int $displayedCashIntakeId = null;
 
@@ -166,22 +182,24 @@ class RepairDetail extends Component
         try {
             $intake = $start(auth()->user(), $store, $repair, $amount, $this->cashRequestKey);
         } catch (ValidationException $exception) {
-            $this->displayedCashIntakeId = self::pendingIntakeId($repair);
-            if (isset($exception->errors()['revision'])) {
-                $this->syncFrom($repair->fresh());
-            }
+            $this->syncFrom($repair->fresh());
 
             throw $exception;
         }
 
         $this->cashRequestKey = (string) Str::uuid();
-        $this->displayedCashIntakeId = $intake->isPending() ? $intake->id : self::pendingIntakeId($repair);
         $this->method = CustomerRepairPaymentMethod::CASH->value;
         $this->resetValidation();
-        $this->dispatch('notify', [
-            'type' => 'info',
-            'message' => __('pos.repairs.cash_intake_title', ['amount' => LocalizedMoney::format($intake->amountMinor())]),
-        ]);
+        $this->syncFrom($repair->fresh());
+        $this->displayedCashIntakeId = $intake->isPending() ? $intake->id : self::pendingIntakeId($repair);
+
+        if ($intake->wasRecentlyCreated) {
+            $this->cashInstructedFor = $intake->id;
+            $this->dispatch('notify', [
+                'type' => 'info',
+                'message' => __('pos.cashbox.intake_title', ['amount' => LocalizedMoney::format($intake->amountMinor())]),
+            ]);
+        }
     }
 
     public function startCard(StartRepairTerminalPayment $start): void
@@ -206,9 +224,7 @@ class RepairDetail extends Component
                 $amount,
             );
         } catch (ValidationException $exception) {
-            if (isset($exception->errors()['revision'])) {
-                $this->syncFrom($repair->fresh());
-            }
+            $this->syncFrom($repair->fresh());
 
             throw $exception;
         }
@@ -216,9 +232,25 @@ class RepairDetail extends Component
         $this->terminalRequestKey = (string) Str::uuid();
         $this->method = CustomerRepairPaymentMethod::CARD->value;
         $this->syncFrom($result['repair']);
+        $this->displayedPaymentKey = $result['repair']->terminal_payment_key;
+        $this->resolvePaymentKey = $result['repair']->terminal_payment_key;
+
+        if ($result['is_new']) {
+            $this->chargeInstructedFor = $result['repair']->terminal_payment_key;
+            $this->dispatch('notify', [
+                'type' => 'info',
+                'message' => __('pos.payment.terminal_started', [
+                    'amount' => LocalizedMoney::format((int) $result['repair']->terminalPaymentAmountMinor()),
+                ]),
+            ]);
+
+            return;
+        }
+
+        $this->chargeInstructedFor = null;
         $this->dispatch('notify', [
-            'type' => 'info',
-            'message' => __('pos.payment.terminal_pending_title'),
+            'type' => 'warning',
+            'message' => __('pos.payment.terminal_start_replayed'),
         ]);
     }
 
@@ -227,10 +259,11 @@ class RepairDetail extends Component
         $store = $this->authorizePage();
         $repair = $this->repair($store);
 
-        try {
-            $amount = LocalizedMoney::toCanonical($this->finalFee);
-        } catch (InvalidAmountException) {
-            throw ValidationException::withMessages(['final_fee' => __('pos.repairs.errors.fee_invalid')]);
+        if (! $repair->hasStartedTerminalPayment() || $this->displayedPaymentKey === null) {
+            $this->syncFrom($repair->fresh());
+            $this->addError('method', __('pos.errors.terminal_payment_not_started'));
+
+            return;
         }
 
         try {
@@ -239,15 +272,13 @@ class RepairDetail extends Component
                 $store,
                 $repair,
                 $this->revision,
-                (string) $repair->terminal_payment_key,
-                (int) ($repair->terminal_payment_terminal_id ?? $this->cardTerminalId),
+                $this->displayedPaymentKey,
+                (int) $repair->terminal_payment_terminal_id,
                 $this->cardReference,
-                $amount,
+                (string) $repair->terminal_payment_amount,
             );
         } catch (ValidationException $exception) {
-            if (isset($exception->errors()['revision'])) {
-                $this->syncFrom($repair->fresh());
-            }
+            $this->syncFrom($repair->fresh());
 
             throw $exception;
         }
@@ -295,20 +326,25 @@ class RepairDetail extends Component
         $store = $this->authorizePage();
         $repair = $this->repair($store);
 
+        if ($this->resolvePaymentKey === null) {
+            $this->syncFrom($repair->fresh());
+            $this->addError('method', __('pos.errors.no_terminal_payment'));
+
+            return;
+        }
+
         try {
             $updated = $resolve(
                 auth()->user(),
                 $store,
                 $repair,
-                (string) $repair->terminal_payment_key,
+                $this->resolvePaymentKey,
                 $this->terminalOutcome,
                 $this->voidReference,
                 $this->voidNote,
             );
         } catch (ValidationException $exception) {
-            if (isset($exception->errors()['revision'])) {
-                $this->syncFrom($repair->fresh());
-            }
+            $this->syncFrom($repair->fresh());
 
             throw $exception;
         }
@@ -316,6 +352,7 @@ class RepairDetail extends Component
         $this->terminalOutcome = '';
         $this->voidReference = '';
         $this->voidNote = '';
+        $this->resolvePaymentKey = null;
         $this->syncFrom($updated);
         $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.recovery.terminal_cleared')]);
     }
@@ -333,12 +370,21 @@ class RepairDetail extends Component
             'cardApproval',
             'terminalPaymentTerminal:id,label',
         ]);
-        $this->displayedCashIntakeId = $repair->status === CustomerRepairStatus::READY
-            ? ($this->displayedCashIntakeId ?? self::pendingIntakeId($repair))
-            : null;
+        if ($repair->status !== CustomerRepairStatus::READY) {
+            $this->displayedCashIntakeId = null;
+            $this->cashInstructedFor = null;
+            $this->displayedPaymentKey = null;
+            $this->chargeInstructedFor = null;
+            $this->resolvePaymentKey = null;
+        }
+
         $cashIntake = $this->displayedCashIntakeId === null
             ? null
             : CashIntake::query()->whereKey($this->displayedCashIntakeId)->first();
+        $cashSessionOpen = CashboxSession::openFor($store) !== null;
+        $terminalPending = $repair->status === CustomerRepairStatus::READY
+            && $repair->hasStartedTerminalPayment()
+            && $repair->cardApproval === null;
         $feeMinor = null;
 
         try {
@@ -353,7 +399,12 @@ class RepairDetail extends Component
             'store' => $store,
             'repair' => $repair,
             'cashIntake' => $cashIntake,
-            'cashTracking' => CashboxSession::trackingStarted($store),
+            'takeCashNow' => $cashIntake !== null && $this->cashInstructedFor === $cashIntake->id,
+            'cashSessionOpen' => $cashSessionOpen,
+            'chargeNow' => $terminalPending
+                && $this->chargeInstructedFor !== null
+                && $this->chargeInstructedFor === $repair->terminal_payment_key
+                && $this->displayedPaymentKey === $repair->terminal_payment_key,
             'canResolveTerminal' => auth()->user()->can('manageCashbox', $store),
             'terminals' => $store->cardTerminals()->active()->orderBy('label')->get(['id', 'label']),
             'previewProfitMinor' => $repair->directProfitMinor($feeMinor ?? $repair->payment?->amountMinor()),
@@ -402,7 +453,9 @@ class RepairDetail extends Component
             : LocalizedMoney::input($repair->technicianCostMinor());
 
         $pendingIntakeId = self::pendingIntakeId($repair);
-        $approval = $repair->cardApproval ?? $repair->cardApproval()->first();
+        $approval = $repair->relationLoaded('cardApproval')
+            ? $repair->cardApproval
+            : $repair->cardApproval()->first();
 
         if ($repair->payment !== null) {
             $this->finalFee = LocalizedMoney::input($repair->payment->amountMinor());
@@ -427,7 +480,24 @@ class RepairDetail extends Component
             $this->cardTerminalId = (string) $repair->terminal_payment_terminal_id;
         }
 
-        $this->displayedCashIntakeId = $pendingIntakeId ?? $this->displayedCashIntakeId;
+        $this->displayedCashIntakeId = $pendingIntakeId;
+
+        if ($this->cashInstructedFor !== $this->displayedCashIntakeId) {
+            $this->cashInstructedFor = null;
+        }
+
+        if ($repair->hasStartedTerminalPayment()) {
+            $this->displayedPaymentKey = $repair->terminal_payment_key;
+            $this->resolvePaymentKey = $repair->terminal_payment_key;
+
+            if ($this->chargeInstructedFor !== $repair->terminal_payment_key) {
+                $this->chargeInstructedFor = null;
+            }
+        } else {
+            $this->displayedPaymentKey = null;
+            $this->resolvePaymentKey = null;
+            $this->chargeInstructedFor = null;
+        }
     }
 
     private static function pendingIntakeId(CustomerRepair $repair): ?int
