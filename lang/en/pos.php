@@ -49,6 +49,8 @@ return [
         'collect_title' => 'Collect and hand over',
         'collect_help' => 'Collect the full fee, then return the phone. Cash posts to the open cashbox session.',
         'cash_intake_title' => 'Take :amount TRY cash, then confirm handover.',
+        'cash_intake_detail' => 'This cash is recorded on the open session. Take it, then confirm handover.',
+        'cash_intake_verify_title' => 'Verify cash received: :amount TRY',
         'confirm_cash_handover' => 'Cash taken — hand over',
         'confirm_card_handover' => 'Approval recorded — hand over',
         'start_card' => 'Start card charge',

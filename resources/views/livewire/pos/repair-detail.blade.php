@@ -94,10 +94,13 @@
                         role="status"
                         aria-live="polite"
                     >
-                        <p class="text-base font-semibold">{{ __('pos.cashbox.intake_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
-                        <p class="mt-1">{{ $takeCashNow
-                            ? __('pos.cashbox.intake_detail')
-                            : __('pos.cashbox.intake_verify', ['amount' => LocalizedMoney::format($cashIntake->amountMinor()), 'time' => Sale::displayTime($cashIntake->started_at)]) }}</p>
+                        @if ($takeCashNow)
+                            <p class="text-base font-semibold">{{ __('pos.repairs.cash_intake_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
+                            <p class="mt-1">{{ __('pos.repairs.cash_intake_detail') }}</p>
+                        @else
+                            <p class="text-base font-semibold">{{ __('pos.repairs.cash_intake_verify_title', ['amount' => LocalizedMoney::format($cashIntake->amountMinor())]) }}</p>
+                            <p class="mt-1">{{ __('pos.cashbox.intake_verify', ['amount' => LocalizedMoney::format($cashIntake->amountMinor()), 'time' => Sale::displayTime($cashIntake->started_at)]) }}</p>
+                        @endif
                         <p class="mt-1 text-xs">{{ __('pos.cashbox.intake_release_hint') }}</p>
                         <button type="button" wire:click="confirmHandover" wire:loading.attr="disabled" wire:target="confirmHandover" class="{{ $primaryButton }} mt-3">
                             {{ __('pos.repairs.confirm_cash_handover') }}

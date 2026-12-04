@@ -240,17 +240,25 @@ class CustomerRepairPaymentTest extends TestCase
         $this->assertNotSame($startA, $startB);
 
         $ownerPage->assertSet('resolvePaymentKey', $startA)
+            ->set('cardReference', 'OLD-REF')
             ->set('terminalOutcome', 'no_charge')
+            ->set('voidReference', 'OLD-VOID')
             ->set('voidNote', 'Trying to clear the old attempt')
             ->call('resolveTerminalPayment')
             ->assertHasErrors('method')
             ->assertSet('resolvePaymentKey', $startB)
             ->assertSet('displayedPaymentKey', $startB)
             ->assertSet('chargeInstructedFor', null)
+            ->assertSet('cardReference', '')
+            ->assertSet('terminalOutcome', '')
+            ->assertSet('voidReference', '')
+            ->assertSet('voidNote', '')
             ->assertSee(__('pos.payment.terminal_verify_title'))
             ->assertSee(__('pos.payment.do_not_charge_again'))
             ->assertSeeHtml('data-terminal-payment="verify"')
-            ->assertDontSee(__('pos.payment.terminal_pending_title'));
+            ->assertDontSee(__('pos.payment.terminal_pending_title'))
+            ->call('resolveTerminalPayment')
+            ->assertHasErrors(['terminal_outcome', 'void_note']);
 
         $this->assertSame($startB, $repair->fresh()->terminal_payment_key);
         $this->assertTrue($repair->fresh()->hasStartedTerminalPayment());

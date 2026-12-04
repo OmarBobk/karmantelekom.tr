@@ -49,6 +49,8 @@ return [
         'collect_title' => 'تحصيل وتسليم',
         'collect_help' => 'حصّل الأجر كاملًا ثم أعد الهاتف. النقد يُرحَّل إلى جلسة الصندوق المفتوحة.',
         'cash_intake_title' => 'استلم :amount ل.ت نقدًا ثم أكّد التسليم.',
+        'cash_intake_detail' => 'هذا النقد مسجّل على الجلسة المفتوحة. استلمه ثم أكّد التسليم.',
+        'cash_intake_verify_title' => 'تحقّق من استلام النقد: :amount ل.ت',
         'confirm_cash_handover' => 'استُلم النقد — تسليم',
         'confirm_card_handover' => 'سُجّل الاعتماد — تسليم',
         'start_card' => 'بدء خصم البطاقة',

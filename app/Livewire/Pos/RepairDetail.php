@@ -197,7 +197,7 @@ class RepairDetail extends Component
             $this->cashInstructedFor = $intake->id;
             $this->dispatch('notify', [
                 'type' => 'info',
-                'message' => __('pos.cashbox.intake_title', ['amount' => LocalizedMoney::format($intake->amountMinor())]),
+                'message' => __('pos.repairs.cash_intake_title', ['amount' => LocalizedMoney::format($intake->amountMinor())]),
             ]);
         }
     }
@@ -456,6 +456,14 @@ class RepairDetail extends Component
         $approval = $repair->relationLoaded('cardApproval')
             ? $repair->cardApproval
             : $repair->cardApproval()->first();
+        $nextPaymentKey = $repair->hasStartedTerminalPayment() ? $repair->terminal_payment_key : null;
+
+        if ($this->displayedPaymentKey !== $nextPaymentKey) {
+            $this->cardReference = '';
+            $this->terminalOutcome = '';
+            $this->voidReference = '';
+            $this->voidNote = '';
+        }
 
         if ($repair->payment !== null) {
             $this->finalFee = LocalizedMoney::input($repair->payment->amountMinor());
@@ -486,11 +494,11 @@ class RepairDetail extends Component
             $this->cashInstructedFor = null;
         }
 
-        if ($repair->hasStartedTerminalPayment()) {
-            $this->displayedPaymentKey = $repair->terminal_payment_key;
-            $this->resolvePaymentKey = $repair->terminal_payment_key;
+        if ($nextPaymentKey !== null) {
+            $this->displayedPaymentKey = $nextPaymentKey;
+            $this->resolvePaymentKey = $nextPaymentKey;
 
-            if ($this->chargeInstructedFor !== $repair->terminal_payment_key) {
+            if ($this->chargeInstructedFor !== $nextPaymentKey) {
                 $this->chargeInstructedFor = null;
             }
         } else {
