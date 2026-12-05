@@ -8,9 +8,22 @@
 @source '../../storage/framework/views/*.php';
 
 @theme {
+  /* Readex Pro: drawn for screen readability in Arabic + Latin; Noto as fallback. */
   --font-sans:
-    Figtree, ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji',
-    'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+    'Readex Pro', 'Noto Sans Arabic', ui-sans-serif, system-ui, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+
+  /* Soft operational palette: low saturation, light surfaces, no dark rail. */
+  --color-pos-paper: #eef2f6;
+  --color-pos-ink: #3a4556;
+  --color-pos-muted: #6b778a;
+  --color-pos-navy: #ffffff;
+  --color-pos-navy-mid: #f4f7fb;
+  --color-pos-navy-line: #d7dee8;
+  --color-pos-gold: #4f6f9a;
+  --color-pos-gold-deep: #3f5a7e;
+  --color-pos-rail-text: #3a4556;
+  --color-pos-rail-muted: #6b778a;
 
   --animate-marquee: marquee var(--duration) linear infinite;
   --animate-marquee-vertical: marquee-vertical var(--duration) linear infinite;
@@ -63,6 +76,23 @@
 
 [x-cloak] {
     display: none;
+}
+
+/* POS comfort: larger Arabic body, generous line-height, no tight tracking. */
+.pos-ui {
+  font-size: 1.0625rem;
+  line-height: 1.7;
+  letter-spacing: 0;
+  font-weight: 400;
+  text-rendering: optimizeLegibility;
+}
+
+.pos-ui h1,
+.pos-ui h2,
+.pos-ui h3 {
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
 .bg-gradient-success {

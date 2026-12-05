@@ -544,8 +544,10 @@ return [
 
     'cart' => [
         'title' => 'Cart',
+        'rail_title' => 'Sale',
+        'items_label' => 'Items',
         'count' => '{0} No items|{1} 1 item|[2,*] :count items',
-        'empty' => 'Scan an item to start a sale.',
+        'empty' => 'Scan or search for a product to add it to the sale.',
         'not_priced' => 'Not priced',
         'quantity_for' => 'Quantity of :name',
         'decrease' => 'Decrease quantity',
