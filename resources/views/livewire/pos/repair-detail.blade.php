@@ -268,7 +268,7 @@
 
             <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
                 <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.costs') }}</h2>
-                <p class="mt-1 text-xs text-gray-600">{{ __('pos.repairs.costs_help') }}</p>
+                <p class="mt-1 text-xs text-gray-600">{{ $repair->canCompleteDirectCosts() ? __('pos.repairs.complete_costs_help') : __('pos.repairs.costs_help') }}</p>
                 @if ($repair->isOpen())
                     <form wire:submit="saveCosts" class="mt-3 space-y-3">
                         <x-operations.money-input
@@ -286,6 +286,55 @@
                             :placeholder="LocalizedMoney::EXAMPLE"
                         />
                         <button type="submit" wire:loading.attr="disabled" wire:target="saveCosts" class="{{ $secondaryButton }}">{{ __('pos.repairs.save_costs') }}</button>
+                    </form>
+                @elseif ($repair->canCompleteDirectCosts())
+                    <form wire:submit="completeCosts" class="mt-3 space-y-3">
+                        @if ($repair->parts_cost === null)
+                            <div>
+                                <x-operations.money-input
+                                    id="repair-parts-cost-complete"
+                                    wire:model="partsCost"
+                                    :label="__('pos.repairs.fields.parts_cost')"
+                                    error="parts_cost"
+                                    :placeholder="LocalizedMoney::EXAMPLE"
+                                />
+                                <button type="button" wire:click="markNoPartsCost" class="mt-2 text-sm font-semibold text-blue-700 hover:underline">{{ __('pos.repairs.no_cost') }}</button>
+                            </div>
+                        @else
+                            <div class="flex justify-between gap-3 text-sm">
+                                <dt class="text-gray-600">{{ __('pos.repairs.fields.parts_cost') }}</dt>
+                                <dd dir="ltr" class="tabular-nums text-gray-900">{{ LocalizedMoney::format($repair->partsCostMinor()) }} TRY</dd>
+                            </div>
+                        @endif
+                        @if ($repair->technician_cost === null)
+                            <div>
+                                <x-operations.money-input
+                                    id="repair-technician-cost-complete"
+                                    wire:model="technicianCost"
+                                    :label="__('pos.repairs.fields.technician_cost')"
+                                    error="technician_cost"
+                                    :placeholder="LocalizedMoney::EXAMPLE"
+                                />
+                                <button type="button" wire:click="markNoTechnicianCost" class="mt-2 text-sm font-semibold text-blue-700 hover:underline">{{ __('pos.repairs.no_cost') }}</button>
+                            </div>
+                        @else
+                            <div class="flex justify-between gap-3 text-sm">
+                                <dt class="text-gray-600">{{ __('pos.repairs.fields.technician_cost') }}</dt>
+                                <dd dir="ltr" class="tabular-nums text-gray-900">{{ LocalizedMoney::format($repair->technicianCostMinor()) }} TRY</dd>
+                            </div>
+                        @endif
+                        <p class="text-sm text-gray-800">
+                            {{ __('pos.repairs.profit') }}:
+                            @if ($previewProfitMinor === null)
+                                <span class="font-medium text-amber-900">{{ __('pos.repairs.profit_unknown') }}</span>
+                            @else
+                                <span dir="ltr" class="font-semibold tabular-nums text-gray-900">{{ LocalizedMoney::format($previewProfitMinor) }} TRY</span>
+                            @endif
+                        </p>
+                        @error('status')
+                            <p class="text-sm text-red-700" role="alert">{{ $message }}</p>
+                        @enderror
+                        <button type="submit" wire:loading.attr="disabled" wire:target="completeCosts" class="{{ $secondaryButton }}">{{ __('pos.repairs.complete_costs') }}</button>
                     </form>
                 @else
                     <dl class="mt-3 space-y-2 text-sm">

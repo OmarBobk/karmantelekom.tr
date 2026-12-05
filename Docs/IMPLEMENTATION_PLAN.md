@@ -1415,6 +1415,12 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 - **Deployment (Omar).** After merge: apply `2026_12_04_195247_add_customer_repair_payments_and_costs` on the application database (forward; widens cash intake/movement CHECKs). No seeder change required beyond batch 1 permission grants.
 - **Omar try URL.** `http://sub.dev.store/pos/1/repairs` → open a ready job → تحصيل وتسليم.
 
+### Customer repairs: complete missing costs after handover (branch `feature/complete-repair-costs`)
+
+- **Place in plan.** Spec §9.8 narrow exception after batch 2.
+- **Operator question.** On a paid handed-over repair with a missing direct cost, can I fill only that gap so profit becomes known without changing the payment?
+- **Scope.** `CompleteCustomerRepairCosts` + Complete costs UI on repair detail; missing fields only; No cost shortcut; revision + audit; payment untouched.
+
 ---
 
 ## 13. Phase 9 — Production Readiness and Rollout

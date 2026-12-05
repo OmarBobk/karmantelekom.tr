@@ -563,7 +563,7 @@ These workflows must preserve the original sale and create traceable corrective 
 - **Unknown cost.** When recorded cost is unknown or not TRY-known, only the existing permission / device-minimum floor applies (unknown never becomes a fake zero cost).
 - **Cost visibility.** No cost or margin figures on POS (including the owner counter), receipts, public pages, or existing CSVs. The dialog may raise the unlabeled “lowest allowed unit price” when the cost floor binds; it must not label or display a cost/margin amount.
 
-### 9.8 Customer repairs (custody and handover payment; decided 2026-12-03 / 2026-12-04)
+### 9.8 Customer repairs (custody and handover payment; decided 2026-12-03 / 2026-12-04 / 2026-12-05)
 
 Customer-owned phones left at a branch for repair are a **separate** operational workflow from store-owned used-device repairs (§6.3 / `device_repairs`).
 
@@ -581,8 +581,12 @@ Customer-owned phones left at a branch for repair are a **separate** operational
 - From a **ready** job, authorized staff use **Collect and hand over** (`تحصيل وتسليم`). Prefill the final TRY fee from the estimate when present; the fee is editable. Record actual parts cost and technician cost when known. Direct profit = final fee − parts − technician. An unrecorded cost leaves profit unknown; an explicit zero is valid.
 - Collect the **full** fee at handover by cash or card. Cash reuses pending intake + open cashbox session; posting the repair payment, one cashbox inflow (`repair_cash`), and handover is atomic. Card reuses terminal start / approval / owner recovery safeguards; approved card proceeds are recorded as card revenue (no cash movement).
 - The fee appears in branch sales history as a **service entry** linked to the repair reference, preserving fee, method, time, and employee. Actual cash disbursements for parts use the existing expense workflow with the repair reference for traceability; entering a parts cost on the job is for profit calculation only and does not post stock or expenses.
-- Hand-over cannot bypass fee confirmation: `TransitionCustomerRepair` refuses Ready → Handed over. Returned unrepaired stays usable without payment. Historical settlement of already-closed jobs needs its own approved procedure.
+- Hand-over cannot bypass fee confirmation: `TransitionCustomerRepair` refuses Ready → Handed over. Returned unrepaired stays usable without payment. Historical settlement of already-closed unpaid jobs needs its own approved procedure.
 - Access for costs, profit, collect, and hand over matches batch 1: owner and employees with `manage_customer_repairs` + `use_pos` + branch access, enforced on the server for reads and writes.
+
+**Narrow exception (complete missing costs after handover; decided 2026-12-05):**
+
+- On a **paid, handed-over** repair that still has a missing parts or technician cost, authorized staff in the assigned branch may use **Complete costs** to fill missing fields only. Already-recorded costs stay fixed. Blank keeps a field unknown; an explicit zero is valid, including a **No cost** shortcut. Under the repair row lock the action checks the revision and writes only the newly filled costs, the revision bump, and an audit entry for the actor and values. The original payment is unchanged.
 
 ---
 
