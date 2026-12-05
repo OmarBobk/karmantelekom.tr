@@ -8,4 +8,5 @@ enum CashIntakeSource: string
 {
     case SALE = 'sale';
     case CUSTOMER_PAYMENT = 'customer_payment';
+    case CUSTOMER_REPAIR = 'customer_repair';
 }

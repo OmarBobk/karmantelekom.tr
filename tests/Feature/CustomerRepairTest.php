@@ -98,16 +98,25 @@ class CustomerRepairTest extends TestCase
 
         $repair = app(TransitionCustomerRepair::class)($this->cashier, $this->store, $repair, CustomerRepairStatus::IN_PROGRESS, 1);
         $repair = app(TransitionCustomerRepair::class)($this->cashier, $this->store, $repair, CustomerRepairStatus::READY, 2);
-        $repair = app(TransitionCustomerRepair::class)($this->cashier, $this->store, $repair, CustomerRepairStatus::HANDED_OVER, 3);
 
-        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $repair->status);
-        $this->assertSame($this->cashier->id, $repair->closed_by);
-        $this->assertNotNull($repair->closed_at);
+        $this->assertSame(CustomerRepairStatus::READY, $repair->status);
+        $this->assertSame($this->cashier->id, $repair->ready_by);
+        $this->assertNotNull($repair->ready_at);
         $this->assertSame([$beforeMovements, $beforeSales, $beforeCash], [
             InventoryMovement::query()->count(),
             Sale::query()->count(),
             CashMovement::query()->count(),
         ]);
+        $this->assertThrows(
+            fn () => app(TransitionCustomerRepair::class)(
+                $this->cashier,
+                $this->store,
+                $repair,
+                CustomerRepairStatus::HANDED_OVER,
+                $repair->revision,
+            ),
+            ValidationException::class,
+        );
     }
 
     #[Test]
@@ -218,15 +227,15 @@ class CustomerRepairTest extends TestCase
             ->assertSee(__('pos.repairs.statuses.in_progress'))
             ->call('advance')
             ->assertSee(__('pos.repairs.statuses.ready'))
+            ->assertSee(__('pos.repairs.collect_title'))
             ->call('advance')
-            ->assertSee(__('pos.repairs.statuses.handed_over'));
+            ->assertHasErrors(['status']);
 
-        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $repair->fresh()->status);
+        $this->assertSame(CustomerRepairStatus::READY, $repair->fresh()->status);
         $this->assertSame('750.00', $repair->fresh()->estimated_amount);
 
         Livewire::actingAs($this->cashier)
             ->test(RepairList::class, ['store' => $this->store])
-            ->set('tab', 'closed')
             ->assertSee('KT01-CR-000001')
             ->assertSee('iPhone 11');
     }

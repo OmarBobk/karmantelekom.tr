@@ -8,6 +8,7 @@ enum CashMovementType: string
 {
     case SALE_CASH = 'sale_cash';
     case CUSTOMER_PAYMENT_CASH = 'customer_payment_cash';
+    case REPAIR_CASH = 'repair_cash';
     case EXPENSE_CASH = 'expense_cash';
     case SUPPLIER_PAYMENT_CASH = 'supplier_payment_cash';
     case CASH_DEPOSIT = 'cash_deposit';

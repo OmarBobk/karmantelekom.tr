@@ -83,9 +83,11 @@
                                 <li wire:key="intake-{{ $intake->id }}" class="flex flex-wrap items-center gap-3 px-4 py-3 text-sm">
                                     <div class="min-w-0 flex-1">
                                         <p class="font-medium text-gray-900">
-                                            {{ $intake->customer_id
-                                                ? __('pos.cashbox.pending_customer', ['customer' => $intake->customer?->name])
-                                                : __('pos.cashbox.pending_sale', ['name' => $intake->starter?->name]) }}
+                                            {{ $intake->customer_repair_id
+                                                ? __('pos.cashbox.pending_repair', ['reference' => $intake->repair?->reference ?? '—'])
+                                                : ($intake->customer_id
+                                                    ? __('pos.cashbox.pending_customer', ['customer' => $intake->customer?->name])
+                                                    : __('pos.cashbox.pending_sale', ['name' => $intake->starter?->name])) }}
                                         </p>
                                         <time dir="ltr" datetime="{{ $intake->started_at->toIso8601String() }}" class="text-xs text-gray-600">{{ Sale::displayTime($intake->started_at) }}</time>
                                     </div>

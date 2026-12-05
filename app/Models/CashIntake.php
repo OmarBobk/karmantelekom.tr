@@ -21,8 +21,8 @@ use LogicException;
  * intake reserves its amount of the customer's balance. Only completion or the owner's audited
  * release ends it; the record is kept either way.
  *
- * pending_source ("attempt:ID" or "customer:ID") is set only while pending, so each checkout
- * attempt and each customer has at most one pending intake.
+ * pending_source ("attempt:ID", "customer:ID", or "repair:ID") is set only while pending, so each
+ * checkout attempt, customer, and repair has at most one pending intake.
  *
  * @property int $id
  * @property int $store_id
@@ -30,6 +30,7 @@ use LogicException;
  * @property CashIntakeSource $source_type
  * @property int|null $checkout_attempt_id
  * @property int|null $customer_id
+ * @property int|null $customer_repair_id
  * @property string $amount
  * @property CashIntakeStatus $status
  * @property string|null $pending_source
@@ -49,15 +50,15 @@ class CashIntake extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'store_id', 'cashbox_session_id', 'source_type', 'checkout_attempt_id', 'customer_id', 'amount', 'status',
-        'pending_source', 'request_key', 'started_by', 'started_at', 'completed_at', 'released_by', 'released_at',
-        'release_note',
+        'store_id', 'cashbox_session_id', 'source_type', 'checkout_attempt_id', 'customer_id', 'customer_repair_id',
+        'amount', 'status', 'pending_source', 'request_key', 'started_by', 'started_at', 'completed_at', 'released_by',
+        'released_at', 'release_note',
     ];
 
     protected static function booted(): void
     {
         static::updating(function (CashIntake $intake): void {
-            if ($intake->getOriginal('status') !== CashIntakeStatus::PENDING || $intake->isDirty(['amount', 'cashbox_session_id', 'source_type', 'checkout_attempt_id', 'customer_id', 'started_by'])) {
+            if ($intake->getOriginal('status') !== CashIntakeStatus::PENDING || $intake->isDirty(['amount', 'cashbox_session_id', 'source_type', 'checkout_attempt_id', 'customer_id', 'customer_repair_id', 'started_by'])) {
                 throw new LogicException('Only a pending cash intake can be completed or released.');
             }
         });
@@ -86,6 +87,11 @@ class CashIntake extends Model
     public static function customerSource(Customer|int $customer): string
     {
         return 'customer:'.($customer instanceof Customer ? $customer->id : $customer);
+    }
+
+    public static function repairSource(CustomerRepair|int $repair): string
+    {
+        return 'repair:'.($repair instanceof CustomerRepair ? $repair->id : $repair);
     }
 
     /**
@@ -149,6 +155,14 @@ class CashIntake extends Model
     public function customer(): BelongsTo
     {
         return $this->belongsTo(Customer::class);
+    }
+
+    /**
+     * @return BelongsTo<CustomerRepair, $this>
+     */
+    public function repair(): BelongsTo
+    {
+        return $this->belongsTo(CustomerRepair::class, 'customer_repair_id');
     }
 
     /**

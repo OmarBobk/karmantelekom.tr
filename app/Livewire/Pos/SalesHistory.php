@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Livewire\Pos;
 
+use App\Enums\CustomerRepairPaymentMethod;
 use App\Livewire\Pos\Concerns\UsesPosLocale;
+use App\Models\CustomerRepairPayment;
 use App\Models\Sale;
 use App\Models\Store;
 use App\Services\Reporting\LocalDateRange;
@@ -22,7 +24,8 @@ use Livewire\WithPagination;
 
 /**
  * Completed sales in one store: employees see their own, the owner sees all.
- * Search matches the sale number, a sold device identifier, a product, or a card reference.
+ * Search matches the sale number, a sold device identifier, a product, a card reference, or a
+ * repair intake reference for service fees.
  *
  * The period is an inclusive range of Istanbul dates (from/to). The legacy single-day
  * ?date= link applies only when neither from nor to is given; a single bound means that day.
@@ -78,6 +81,7 @@ class SalesHistory extends Component
 
         if (in_array($property, ['search', 'from', 'to', 'date', 'tender', 'fromAt', 'toAt'], true)) {
             $this->resetPage();
+            $this->resetPage(pageName: 'repairPage');
         }
     }
 
@@ -89,6 +93,7 @@ class SalesHistory extends Component
         $this->fromAt = Str::trim($this->fromAt);
         $this->toAt = Str::trim($this->toAt);
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function clearInterval(): void
@@ -96,12 +101,14 @@ class SalesHistory extends Component
         $this->fromAt = '';
         $this->toAt = '';
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function clearFilters(): void
     {
         $this->reset('search', 'from', 'to', 'date', 'tender', 'fromAt', 'toAt');
         $this->resetPage();
+        $this->resetPage(pageName: 'repairPage');
     }
 
     public function render(): View
@@ -118,6 +125,8 @@ class SalesHistory extends Component
         if ($rangeError !== null) {
             $sales = new EmptyPaginator([], 0, 25);
             $summary = null;
+            $repairSummary = null;
+            $repairPayments = new EmptyPaginator([], 0, 25, null, ['pageName' => 'repairPage']);
         } else {
             $filtered = SalesCsv::query(auth()->user(), $store, $this->search, $from, $to, $tender, $fromAt, $toAt);
             $summary = $seesAll
@@ -126,11 +135,27 @@ class SalesHistory extends Component
                     : Sale::recordedSummary($filtered->clone()))
                 : null;
             $sales = $this->page($filtered);
+            if ($tender === RecordedSalesReport::TENDER_CREDIT) {
+                $repairSummary = null;
+                $repairPayments = new EmptyPaginator([], 0, 25, null, ['pageName' => 'repairPage']);
+            } else {
+                $repairFiltered = $this->repairPaymentsQuery($store, $from, $to, $tender, $fromAt, $toAt);
+                $repairAggregate = (clone $repairFiltered)
+                    ->selectRaw('count(*) as aggregate_count, coalesce(sum(amount), 0) as aggregate_total')
+                    ->first();
+                $repairSummary = $repairAggregate === null ? null : [
+                    'count' => (int) $repairAggregate->aggregate_count,
+                    'total_minor' => (int) round(((float) $repairAggregate->aggregate_total) * 100),
+                ];
+                $repairPayments = $this->repairPaymentsPage($repairFiltered);
+            }
         }
 
         return view('livewire.pos.sales-history', [
             'store' => $store,
             'sales' => $sales,
+            'repairPayments' => $repairPayments,
+            'repairSummary' => $repairSummary,
             'summary' => $summary,
             'rangeError' => $rangeError,
             'seesAll' => $seesAll,
@@ -142,6 +167,46 @@ class SalesHistory extends Component
             'isFiltering' => Str::trim($this->search) !== '' || $from !== '' || $tender !== '' || $fromAt !== '' || $toAt !== '',
             ...$this->localeViewData(),
         ])->layout('layouts.pos', ['posStore' => $store])->title(__('pos.history.title'));
+    }
+
+    /**
+     * Repair fees in the same branch/window as sales history, including search by intake reference.
+     *
+     * @return Builder<CustomerRepairPayment>
+     */
+    private function repairPaymentsQuery(Store $store, string $from, string $to, string $tender, string $fromAt, string $toAt): Builder
+    {
+        $term = Str::trim($this->search);
+        $like = '%'.addcslashes($term, '%_\\').'%';
+        $interval = SalesCsv::resolvedInterval($fromAt, $toAt);
+
+        return CustomerRepairPayment::query()
+            ->visibleTo(auth()->user(), $store)
+            ->with(['repair:id,store_id,reference,customer_id', 'repair.customer:id,name,phone_normalized', 'receiver:id,name'])
+            ->when($term !== '', fn ($query) => $query->where(fn ($inner) => $inner
+                ->where('terminal_reference', $term)
+                ->orWhereHas('repair', fn ($repairs) => $repairs->where('reference', 'like', $like))))
+            ->when($interval !== null, fn ($query) => $query
+                ->where('received_at', '>=', $interval[0])
+                ->where('received_at', '<', $interval[1]))
+            ->when($interval === null && $from !== '', function ($query) use ($from, $to) {
+                [$start, $end] = LocalDateRange::utcBounds(LocalDateRange::date($from), LocalDateRange::date($to));
+                $query->where('received_at', '>=', $start)->where('received_at', '<', $end);
+            })
+            ->when($tender === RecordedSalesReport::TENDER_CASH, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CASH))
+            ->when($tender === RecordedSalesReport::TENDER_CARD, fn ($query) => $query->where('method', CustomerRepairPaymentMethod::CARD));
+    }
+
+    /**
+     * @param  Builder<CustomerRepairPayment>  $filtered
+     * @return LengthAwarePaginator<int, CustomerRepairPayment>
+     */
+    private function repairPaymentsPage(Builder $filtered): LengthAwarePaginator
+    {
+        return $filtered
+            ->latest('received_at')
+            ->latest('id')
+            ->paginate(25, pageName: 'repairPage');
     }
 
     /**

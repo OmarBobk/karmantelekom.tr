@@ -72,7 +72,11 @@
             {{ $isFiltering ? __('pos.history.summary_filtered') : __('pos.history.summary_all') }}
             <span class="font-semibold text-gray-900">{{ __('pos.history.summary_count') }} <span dir="ltr" class="tabular-nums">{{ $summary['count'] }}</span></span>
             ·
-            <span class="font-semibold text-gray-900">{{ __('pos.history.summary_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['total_minor']) }} TRY</span></span>
+            <span class="font-semibold text-gray-900">{{ __('pos.history.summary_product_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['total_minor']) }} TRY</span></span>
+            @if ($repairSummary)
+                ·
+                <span class="font-semibold text-gray-900">{{ __('pos.history.summary_repair_total') }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($repairSummary['total_minor']) }} TRY</span></span>
+            @endif
             @if (isset($summary['tender'], $summary['match_minor']))
                 ·
                 <span class="font-semibold text-gray-900">{{ __('pos.history.summary_match', ['tender' => __('reports.sales.tender.'.$summary['tender'])]) }} <span dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($summary['match_minor']) }} TRY</span></span>
@@ -82,10 +86,30 @@
     @endif
 
     <div class="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-gray-200" wire:loading.class="opacity-60">
-        @if ($sales->isEmpty())
+        @if ($sales->isEmpty() && $repairPayments->isEmpty())
             <p class="px-4 py-8 text-center text-sm text-gray-600">{{ $rangeError ? __('pos.history.range_unavailable') : __('pos.history.empty') }}</p>
         @else
             <ul class="divide-y divide-gray-100">
+                @foreach ($repairPayments as $repairPayment)
+                    <li wire:key="repair-payment-{{ $repairPayment->id }}">
+                        <a href="{{ route('pos.repairs.show', [$store, $repairPayment->repair]) }}" class="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-gray-50 focus-visible:bg-blue-50 focus-visible:outline-none">
+                            <span dir="ltr" class="font-mono font-semibold text-gray-900">{{ $repairPayment->repair?->reference }}</span>
+                            <time dir="ltr" datetime="{{ $repairPayment->received_at->toIso8601String() }}" class="text-sm text-gray-600">{{ Sale::displayTime($repairPayment->received_at) }}</time>
+                            <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-xs font-medium text-emerald-900 ring-1 ring-emerald-200">{{ __('pos.repairs.service_entry') }}</span>
+                            <span class="text-sm text-gray-600">{{ $repairPayment->method->label() }}</span>
+                            @if ($seesAll)
+                                <span class="text-sm text-gray-600">{{ $repairPayment->receiver?->name }}</span>
+                            @endif
+                            @if ($repairPayment->repair?->customer)
+                                <span class="text-sm text-gray-800">
+                                    {{ $repairPayment->repair->customer->name }}
+                                    <bdi dir="ltr" class="font-mono text-gray-600">{{ $repairPayment->repair->customer->maskedPhone() }}</bdi>
+                                </span>
+                            @endif
+                            <span dir="ltr" class="ms-auto font-semibold tabular-nums text-gray-900">{{ LocalizedMoney::format($repairPayment->amountMinor()) }} TRY</span>
+                        </a>
+                    </li>
+                @endforeach
                 @foreach ($sales as $sale)
                     <li wire:key="sale-{{ $sale->id }}">
                         <a href="{{ route('pos.sales.show', [$store, $sale]) }}" class="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-gray-50 focus-visible:bg-blue-50 focus-visible:outline-none">
@@ -123,4 +147,5 @@
     </div>
 
     {{ $sales->links() }}
+    {{ $repairPayments->links() }}
 </section>
