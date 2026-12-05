@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Livewire\Pos;
 
+use App\Actions\Repairs\CompleteCustomerRepairCosts;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
 use App\Actions\Repairs\RecordRepairCardApproval;
 use App\Actions\Repairs\ResolveRepairTerminalPayment;
@@ -144,6 +145,36 @@ class RepairDetail extends Component
 
         $this->syncFrom($updated);
         $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.costs_saved')]);
+    }
+
+    public function completeCosts(CompleteCustomerRepairCosts $complete): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store);
+        $this->resetValidation();
+
+        try {
+            $updated = $complete(auth()->user(), $store, $repair, $this->partsCost, $this->technicianCost, $this->revision);
+        } catch (ValidationException $exception) {
+            if (isset($exception->errors()['revision'])) {
+                $this->syncFrom($repair->fresh());
+            }
+
+            throw $exception;
+        }
+
+        $this->syncFrom($updated);
+        $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.costs_completed')]);
+    }
+
+    public function markNoPartsCost(): void
+    {
+        $this->partsCost = LocalizedMoney::input(0);
+    }
+
+    public function markNoTechnicianCost(): void
+    {
+        $this->technicianCost = LocalizedMoney::input(0);
     }
 
     public function advance(TransitionCustomerRepair $transition): void

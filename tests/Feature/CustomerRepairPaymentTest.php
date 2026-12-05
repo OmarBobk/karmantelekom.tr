@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Actions\Cashbox\OpenCashboxSession;
 use App\Actions\Customers\SaveCounterCustomer;
+use App\Actions\Repairs\CompleteCustomerRepairCosts;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
 use App\Actions\Repairs\IntakeCustomerRepair;
 use App\Actions\Repairs\RecordRepairCardApproval;
@@ -195,6 +196,56 @@ class CustomerRepairPaymentTest extends TestCase
             ], (string) Str::uuid(), $repair->revision),
             AuthorizationException::class,
         );
+    }
+
+    #[Test]
+    public function an_authorized_employee_can_complete_a_missing_parts_cost_after_handover(): void
+    {
+        app(OpenCashboxSession::class)($this->owner, $this->store, '1000', null);
+        $repair = $this->readyRepair($this->cashier, estimate: '300,00');
+        $repair = app(SaveCustomerRepairCosts::class)($this->cashier, $this->store, $repair, '', '150,00', $repair->revision);
+        $this->assertSame([null, '150.00'], [$repair->parts_cost, $repair->technician_cost]);
+
+        $intake = app(StartRepairCashIntake::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            '300.00',
+            (string) Str::uuid(),
+        );
+        $payment = app(ConfirmCustomerRepairHandover::class)($this->cashier, $this->store, $repair, [
+            'method' => 'cash',
+            'final_fee' => '300.00',
+            'cash_intake_id' => $intake->id,
+        ], (string) Str::uuid(), $repair->revision);
+
+        $repair = $repair->fresh()->load('payment');
+        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $repair->status);
+        $this->assertNull($repair->directProfitMinor());
+        $this->assertTrue($repair->canCompleteDirectCosts());
+
+        $repair = app(CompleteCustomerRepairCosts::class)(
+            $this->cashier,
+            $this->store,
+            $repair,
+            '0',
+            '',
+            $repair->revision,
+        );
+
+        $this->assertSame(['0.00', '150.00'], [$repair->parts_cost, $repair->technician_cost]);
+        $this->assertSame(15000, $repair->directProfitMinor());
+        $this->assertFalse($repair->canCompleteDirectCosts());
+        $this->assertSame([
+            $payment->id,
+            '300.00',
+            CustomerRepairPaymentMethod::CASH,
+        ], [
+            $repair->payment->id,
+            $repair->payment->amount,
+            $repair->payment->method,
+        ]);
+        $this->assertSame(1, CustomerRepairPayment::query()->count());
     }
 
     #[Test]

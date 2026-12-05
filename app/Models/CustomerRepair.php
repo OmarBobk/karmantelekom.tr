@@ -142,6 +142,16 @@ class CustomerRepair extends Model
         return $fee - $parts - $technician;
     }
 
+    /**
+     * Paid handed-over jobs may still receive missing cost values; already-recorded costs stay fixed.
+     */
+    public function canCompleteDirectCosts(): bool
+    {
+        return $this->status === CustomerRepairStatus::HANDED_OVER
+            && $this->payment !== null
+            && ($this->parts_cost === null || $this->technician_cost === null);
+    }
+
     public function isOpen(): bool
     {
         return $this->status->isOpen();
