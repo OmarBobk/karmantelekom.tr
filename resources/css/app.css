@@ -95,6 +95,35 @@
   letter-spacing: 0;
 }
 
+/*
+  Contained operational canvas (~1280px): side margins + one reading column.
+  Prevents edge-to-edge stretch that makes dense Arabic lists hard to scan.
+*/
+.pos-shell {
+  width: 100%;
+  max-width: 80rem; /* 1280px */
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@media (min-width: 640px) {
+  .pos-shell {
+    padding-inline: 1.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .pos-shell {
+    padding-inline: 2rem;
+  }
+}
+
+.pos-page {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
 .bg-gradient-success {
     background-image: linear-gradient(310deg, #2dce89, #2dcecc);
 }

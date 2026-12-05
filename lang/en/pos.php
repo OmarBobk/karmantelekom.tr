@@ -11,6 +11,10 @@ return [
         'customers' => 'Customer debts',
         'cashbox' => 'Cashbox',
         'expenses' => 'Expenses',
+        'more' => 'More',
+        'more_menu' => 'More pages',
+        'account' => 'Account',
+        'admin' => 'Admin',
         'logout' => 'Log out',
     ],
 

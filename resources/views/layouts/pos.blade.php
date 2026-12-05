@@ -2,9 +2,56 @@
     $posLocale = \App\Livewire\Backend\OperationalLocale::resolve();
     $posDirection = \App\Livewire\Backend\OperationalLocale::direction();
     $posStore = $posStore ?? null;
-    $navBase = 'inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium transition-colors';
-    $navIdle = $navBase.' text-pos-muted hover:bg-white hover:text-pos-ink';
+    $navBase = 'inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-sm font-medium transition-colors';
+    // Idle uses ink (not muted) so Arabic labels stay readable on the paper header.
+    $navIdle = $navBase.' text-pos-ink/80 hover:bg-white hover:text-pos-ink';
     $navActive = $navBase.' bg-pos-gold text-white shadow-sm';
+    $menuItem = 'flex min-h-11 w-full items-center rounded-xl px-3 text-sm font-medium text-pos-ink hover:bg-pos-navy-mid';
+    $menuItemActive = 'flex min-h-11 w-full items-center rounded-xl bg-pos-gold px-3 text-sm font-medium text-white';
+
+    $moreLinks = [];
+    $moreActive = false;
+    if ($posStore) {
+        if (auth()->user()?->can('discoverListings', $posStore)) {
+            $isActive = request()->routeIs('pos.network');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.network', $posStore), 'label' => __('network.nav'), 'active' => $isActive];
+        }
+        if (auth()->user()?->can('requestReservations', $posStore)) {
+            $isActive = request()->routeIs('pos.reservations');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.reservations', $posStore), 'label' => __('network.reservations.nav'), 'active' => $isActive];
+        }
+        if (\App\Actions\Storefront\BranchOrderHolds::enabled()) {
+            $isActive = request()->routeIs('pos.storefront-orders');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.storefront-orders', $posStore), 'label' => __('storefront.orders.nav'), 'active' => $isActive];
+        }
+        if (auth()->user()?->can('manageCustomerRepairs', $posStore)) {
+            $isActive = request()->routeIs('pos.repairs*');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.repairs', $posStore), 'label' => __('pos.nav.repairs'), 'active' => $isActive];
+        }
+        if (auth()->user()?->can('receiveCustomerPayments', $posStore)) {
+            $isActive = request()->routeIs('pos.customers*');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.customers', $posStore), 'label' => __('pos.nav.customers'), 'active' => $isActive];
+        }
+        if (auth()->user()?->can('manageCashbox', $posStore)) {
+            $isActive = request()->routeIs('pos.cashbox');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.cashbox', $posStore), 'label' => __('pos.nav.cashbox'), 'active' => $isActive];
+        }
+        if (auth()->user()?->can('manageExpenses', $posStore)) {
+            $isActive = request()->routeIs('pos.expenses');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.expenses', $posStore), 'label' => __('pos.nav.expenses'), 'active' => $isActive];
+        }
+    }
+
+    $activeMoreItem = collect($moreLinks)->firstWhere('active');
+    $activeMoreLabel = is_array($activeMoreItem) ? ($activeMoreItem['label'] ?? __('pos.nav.more')) : __('pos.nav.more');
+    $canOpenAdmin = auth()->user()?->hasRole('admin');
 @endphp
 <!DOCTYPE html>
 <html lang="{{ $posLocale }}" dir="{{ $posDirection }}">
@@ -18,6 +65,44 @@
         <link href="https://fonts.bunny.net/css?family=readex-pro:400,500,600,700|noto-sans-arabic:400,500,600,700&display=swap" rel="stylesheet">
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         <style>[x-cloak] { display: none !important; }</style>
+        <script>
+            document.addEventListener('alpine:init', () => {
+                Alpine.data('posNavMenu', (options = {}) => ({
+                    open: false,
+                    menuStyle: '',
+                    align: options.align === 'end' ? 'end' : 'start',
+                    toggle() {
+                        if (this.open) {
+                            this.close();
+                            return;
+                        }
+                        this.place();
+                        this.open = true;
+                    },
+                    close() {
+                        this.open = false;
+                    },
+                    place() {
+                        const trigger = this.$refs.trigger;
+                        if (! trigger) {
+                            return;
+                        }
+                        const rect = trigger.getBoundingClientRect();
+                        const rtl = document.documentElement.dir === 'rtl';
+                        const top = `${Math.round(rect.bottom + 4)}px`;
+                        if (this.align === 'end') {
+                            this.menuStyle = rtl
+                                ? `top:${top};left:${Math.round(rect.left)}px;right:auto;`
+                                : `top:${top};right:${Math.round(window.innerWidth - rect.right)}px;left:auto;`;
+                            return;
+                        }
+                        this.menuStyle = rtl
+                            ? `top:${top};right:${Math.round(window.innerWidth - rect.right)}px;left:auto;`
+                            : `top:${top};left:${Math.round(rect.left)}px;right:auto;`;
+                    },
+                }));
+            });
+        </script>
     </head>
     <body class="pos-ui min-h-screen bg-pos-paper font-sans text-pos-ink antialiased">
         <div
@@ -50,68 +135,135 @@
             </template>
         </div>
 
-        <header class="sticky top-0 z-40 border-b border-pos-navy-line/80 bg-pos-paper/95 backdrop-blur-md print:hidden">
-            <div class="mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 sm:px-4">
-                <a href="{{ route('pos.home') }}" class="flex min-h-11 items-center gap-2.5 text-base font-semibold text-pos-ink">
-                    <img src="{{ asset('assets/images/karmantelekom_logo.png') }}" class="h-8 w-auto" alt="">
+        {{-- Priority+ header: brand + primary destinations stay visible; secondary pages collapse into More. --}}
+        {{-- Solid bg (no backdrop-blur): blur creates a containing block that clips absolute menus in Chromium. --}}
+        <header class="sticky top-0 z-40 overflow-visible border-b border-pos-navy-line/80 bg-pos-paper print:hidden">
+            <div class="pos-shell flex flex-nowrap items-center gap-2 overflow-visible py-2.5 sm:gap-3">
+                <a href="{{ route('pos.home') }}" class="flex min-h-10 shrink-0 items-center gap-2 text-sm font-semibold text-pos-ink sm:text-base">
+                    <img src="{{ asset('assets/images/karmantelekom_logo.png') }}" class="h-7 w-auto sm:h-8" alt="">
                     <span class="leading-snug">
-                        <span class="block text-[0.75rem] font-medium text-pos-muted">Karman Telekom</span>
+                        <span class="hidden text-[0.7rem] font-medium text-pos-muted sm:block">Karman Telekom</span>
                         <span>{{ __('pos.title') }}</span>
                     </span>
                 </a>
 
                 @if ($posStore)
-                    <span class="rounded-full bg-white px-3 py-1.5 text-sm font-medium text-pos-ink ring-1 ring-pos-navy-line">
+                    <span class="hidden min-w-0 max-w-[11rem] truncate rounded-full bg-white px-2.5 py-1.5 text-xs font-medium text-pos-ink ring-1 ring-pos-navy-line sm:inline-flex sm:max-w-[14rem] sm:text-sm md:max-w-none">
                         <bdi dir="ltr" class="font-mono">{{ $posStore->code }}</bdi>
-                        <span class="text-pos-muted">·</span>
-                        {{ $posStore->name }}
+                        <span class="mx-1 text-pos-muted">·</span>
+                        <span class="truncate">{{ $posStore->name }}</span>
                     </span>
-                    <nav aria-label="{{ __('pos.nav.label') }}" class="flex flex-wrap items-center gap-1">
+
+                    {{-- No overflow-x here: it clips absolute dropdown panels. Priority+ keeps this row short. --}}
+                    <nav aria-label="{{ __('pos.nav.label') }}" class="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-visible">
                         <a href="{{ route('pos.counter', $posStore) }}" @class([request()->routeIs('pos.counter') ? $navActive : $navIdle]) @if (request()->routeIs('pos.counter')) aria-current="page" @endif>{{ __('pos.nav.counter') }}</a>
                         <a href="{{ route('pos.sales', $posStore) }}" @class([request()->routeIs('pos.sales*') ? $navActive : $navIdle]) @if (request()->routeIs('pos.sales*')) aria-current="page" @endif>{{ __('pos.nav.sales') }}</a>
-                        @can('discoverListings', $posStore)
-                            <a href="{{ route('pos.network', $posStore) }}" @class([request()->routeIs('pos.network') ? $navActive : $navIdle]) @if (request()->routeIs('pos.network')) aria-current="page" @endif>{{ __('network.nav') }}</a>
-                        @endcan
-                        @can('requestReservations', $posStore)
-                            <a href="{{ route('pos.reservations', $posStore) }}" @class([request()->routeIs('pos.reservations') ? $navActive : $navIdle]) @if (request()->routeIs('pos.reservations')) aria-current="page" @endif>{{ __('network.reservations.nav') }}</a>
-                        @endcan
-                        @if (\App\Actions\Storefront\BranchOrderHolds::enabled())
-                            <a href="{{ route('pos.storefront-orders', $posStore) }}" @class([request()->routeIs('pos.storefront-orders') ? $navActive : $navIdle]) @if (request()->routeIs('pos.storefront-orders')) aria-current="page" @endif>{{ __('storefront.orders.nav') }}</a>
+
+                        @if ($moreLinks !== [])
+                            <div
+                                class="relative shrink-0"
+                                x-data="posNavMenu()"
+                                x-on:keydown.escape.window="close()"
+                            >
+                                <button
+                                    type="button"
+                                    x-ref="trigger"
+                                    class="{{ $moreActive ? $navActive : $navIdle }} gap-1"
+                                    x-on:click="toggle()"
+                                    x-bind:aria-expanded="open.toString()"
+                                    aria-haspopup="menu"
+                                    aria-controls="pos-nav-more"
+                                >
+                                    <span>{{ $moreActive ? $activeMoreLabel : __('pos.nav.more') }}</span>
+                                    <svg class="h-4 w-4 opacity-70" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                                        <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                                    </svg>
+                                </button>
+                                <template x-teleport="body">
+                                    <div
+                                        id="pos-nav-more"
+                                        x-cloak
+                                        x-show="open"
+                                        x-transition.opacity.duration.150ms
+                                        x-on:click.outside="if (! $refs.trigger.contains($event.target)) close()"
+                                        role="menu"
+                                        aria-label="{{ __('pos.nav.more_menu') }}"
+                                        class="fixed z-[80] w-56 rounded-2xl bg-white p-1.5 shadow-lg ring-1 ring-pos-navy-line"
+                                        x-bind:style="menuStyle"
+                                    >
+                                        @foreach ($moreLinks as $link)
+                                            <a href="{{ $link['href'] }}" role="menuitem" @class([$link['active'] ? $menuItemActive : $menuItem]) @if ($link['active']) aria-current="page" @endif>{{ $link['label'] }}</a>
+                                        @endforeach
+                                    </div>
+                                </template>
+                            </div>
                         @endif
-                        @can('manageCustomerRepairs', $posStore)
-                            <a href="{{ route('pos.repairs', $posStore) }}" @class([request()->routeIs('pos.repairs*') ? $navActive : $navIdle]) @if (request()->routeIs('pos.repairs*')) aria-current="page" @endif>{{ __('pos.nav.repairs') }}</a>
-                        @endcan
-                        @can('receiveCustomerPayments', $posStore)
-                            <a href="{{ route('pos.customers', $posStore) }}" @class([request()->routeIs('pos.customers*') ? $navActive : $navIdle]) @if (request()->routeIs('pos.customers*')) aria-current="page" @endif>{{ __('pos.nav.customers') }}</a>
-                        @endcan
-                        @can('manageCashbox', $posStore)
-                            <a href="{{ route('pos.cashbox', $posStore) }}" @class([request()->routeIs('pos.cashbox') ? $navActive : $navIdle]) @if (request()->routeIs('pos.cashbox')) aria-current="page" @endif>{{ __('pos.nav.cashbox') }}</a>
-                        @endcan
-                        @can('manageExpenses', $posStore)
-                            <a href="{{ route('pos.expenses', $posStore) }}" @class([request()->routeIs('pos.expenses') ? $navActive : $navIdle]) @if (request()->routeIs('pos.expenses')) aria-current="page" @endif>{{ __('pos.nav.expenses') }}</a>
-                        @endcan
                     </nav>
+                @else
+                    <div class="flex-1"></div>
                 @endif
 
-                <div class="ms-auto flex items-center gap-1.5">
-                    <form method="POST" action="{{ route('pos.locale') }}" class="flex items-center">
-                        @csrf
-                        <input type="hidden" name="locale" value="{{ $posLocale === 'ar' ? 'en' : 'ar' }}">
-                        <button type="submit" class="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-pos-muted hover:bg-white hover:text-pos-ink" lang="{{ $posLocale === 'ar' ? 'en' : 'ar' }}">
-                            {{ $posLocale === 'ar' ? 'English' : 'العربية' }}
-                        </button>
-                    </form>
-                    <span class="hidden text-sm text-pos-muted sm:inline">{{ auth()->user()->name }}</span>
-                    <form method="POST" action="{{ route('logout') }}">
-                        @csrf
-                        <button type="submit" class="inline-flex min-h-11 items-center rounded-xl px-3 text-sm font-medium text-pos-muted hover:bg-white hover:text-pos-ink">{{ __('pos.nav.logout') }}</button>
-                    </form>
+                <div
+                    class="relative ms-auto shrink-0"
+                    x-data="posNavMenu({ align: 'end' })"
+                    x-on:keydown.escape.window="close()"
+                >
+                    <button
+                        type="button"
+                        x-ref="trigger"
+                        class="{{ $navIdle }} gap-1"
+                        x-on:click="toggle()"
+                        x-bind:aria-expanded="open.toString()"
+                        aria-haspopup="menu"
+                        aria-controls="pos-nav-account"
+                    >
+                        <span class="max-w-[7rem] truncate sm:max-w-[10rem]">{{ auth()->user()->name }}</span>
+                        <svg class="h-4 w-4 opacity-70" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                            <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                    <template x-teleport="body">
+                        <div
+                            id="pos-nav-account"
+                            x-cloak
+                            x-show="open"
+                            x-transition.opacity.duration.150ms
+                            x-on:click.outside="if (! $refs.trigger.contains($event.target)) close()"
+                            role="menu"
+                            aria-label="{{ __('pos.nav.account') }}"
+                            class="fixed z-[80] w-52 rounded-2xl bg-white p-1.5 shadow-lg ring-1 ring-pos-navy-line"
+                            x-bind:style="menuStyle"
+                        >
+                            @if ($posStore)
+                                <p class="truncate px-3 py-2 text-xs text-pos-muted sm:hidden">
+                                    <bdi dir="ltr" class="font-mono">{{ $posStore->code }}</bdi>
+                                    · {{ $posStore->name }}
+                                </p>
+                            @endif
+                            <form method="POST" action="{{ route('pos.locale') }}" role="none">
+                                @csrf
+                                <input type="hidden" name="locale" value="{{ $posLocale === 'ar' ? 'en' : 'ar' }}">
+                                <button type="submit" role="menuitem" class="{{ $menuItem }}" lang="{{ $posLocale === 'ar' ? 'en' : 'ar' }}">
+                                    {{ $posLocale === 'ar' ? 'English' : 'العربية' }}
+                                </button>
+                            </form>
+                            @if ($canOpenAdmin)
+                                <a href="{{ route('subdomain.main') }}" role="menuitem" class="{{ $menuItem }}">{{ __('pos.nav.admin') }}</a>
+                            @endif
+                            <form method="POST" action="{{ route('logout') }}" role="none">
+                                @csrf
+                                <button type="submit" role="menuitem" class="{{ $menuItem }}">{{ __('pos.nav.logout') }}</button>
+                            </form>
+                        </div>
+                    </template>
                 </div>
             </div>
         </header>
 
-        <main class="mx-auto max-w-[1600px] p-3 sm:p-4">
-            {{ $slot }}
+        <main class="pos-shell py-5 sm:py-6 lg:py-8">
+            <div class="pos-page">
+                {{ $slot }}
+            </div>
         </main>
     </body>
 </html>
