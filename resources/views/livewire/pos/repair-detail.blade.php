@@ -220,7 +220,36 @@
         <dl class="space-y-3 rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
             <div>
                 <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.customer') }}</dt>
-                <dd class="font-medium text-gray-900">{{ $repair->customer?->name }} <bdi dir="ltr" class="ms-1 font-mono text-sm text-gray-600">{{ $repair->customer?->maskedPhone() }}</bdi></dd>
+                <dd class="flex flex-wrap items-center gap-x-3 gap-y-1 font-medium text-gray-900">
+                    <span data-repair-contact>
+                        {{ $repair->contactName() }}
+                        <bdi dir="ltr" class="ms-1 font-mono text-sm text-gray-600">{{ $repair->maskedContactPhone() }}</bdi>
+                    </span>
+                    @if ($repair->isOpen() && ! $editingContact)
+                        <button type="button" wire:click="editContact" wire:loading.attr="disabled" wire:target="editContact" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                            {{ __('pos.repairs.edit_contact') }}
+                        </button>
+                    @endif
+                </dd>
+                @if ($repair->isOpen() && $editingContact)
+                    <form wire:submit="saveContact" class="mt-2 space-y-3 rounded-lg bg-gray-50 p-3 ring-1 ring-gray-200">
+                        <div>
+                            <label for="repair-contact-name" class="block text-sm font-medium text-gray-800">{{ __('pos.customer.name') }}</label>
+                            <input id="repair-contact-name" type="text" dir="auto" autocomplete="off" maxlength="{{ \App\Models\Customer::MAX_NAME_LENGTH }}" wire:model="contactName" class="{{ $inputClass }} mt-1">
+                            @error('contact_name') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div>
+                            <label for="repair-contact-phone" class="block text-sm font-medium text-gray-800">{{ __('pos.customer.phone') }}</label>
+                            <input id="repair-contact-phone" type="tel" dir="ltr" autocomplete="off" inputmode="tel" maxlength="{{ \App\Models\Customer::MAX_PHONE_LENGTH }}" wire:model="contactPhone" class="{{ $inputClass }} mt-1 text-start" placeholder="{{ $repair->maskedContactPhone() }}">
+                            <p class="mt-1 text-xs text-gray-600">{{ __('pos.repairs.edit_contact_help') }}</p>
+                            @error('contact_phone') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="submit" wire:loading.attr="disabled" wire:target="saveContact" class="{{ $primaryButton }}">{{ __('pos.repairs.save_contact') }}</button>
+                            <button type="button" wire:click="cancelContactEdit" wire:loading.attr="disabled" wire:target="saveContact" class="{{ $secondaryButton }}">{{ __('pos.repairs.cancel_contact') }}</button>
+                        </div>
+                    </form>
+                @endif
             </div>
             <div>
                 <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.phone_model') }}</dt>

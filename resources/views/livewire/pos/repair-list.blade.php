@@ -51,8 +51,8 @@
                             <span class="min-w-0 flex-1">
                                 <span class="block font-medium text-gray-900">{{ $repair->phone_model }}</span>
                                 <span class="mt-0.5 block text-sm text-gray-600">
-                                    {{ $repair->customer?->name }}
-                                    <bdi dir="ltr" class="ms-1 font-mono">{{ $repair->customer?->maskedPhone() }}</bdi>
+                                    {{ $repair->contactName() }}
+                                    <bdi dir="ltr" class="ms-1 font-mono">{{ $repair->maskedContactPhone() }}</bdi>
                                     @if ($repair->imei)
                                         · <bdi dir="ltr" class="font-mono">{{ $repair->imei }}</bdi>
                                     @endif

@@ -20,6 +20,7 @@ use App\Enums\CashMovementType;
 use App\Enums\CustomerRepairPaymentMethod;
 use App\Enums\CustomerRepairStatus;
 use App\Livewire\Pos\RepairDetail;
+use App\Livewire\Pos\RepairList;
 use App\Livewire\Pos\SalesHistory;
 use App\Models\CashMovement;
 use App\Models\CustomerRepair;
@@ -313,6 +314,85 @@ class CustomerRepairPaymentTest extends TestCase
 
         $this->assertSame($startB, $repair->fresh()->terminal_payment_key);
         $this->assertTrue($repair->fresh()->hasStartedTerminalPayment());
+    }
+
+    #[Test]
+    public function an_employee_can_correct_contact_details_on_a_ready_repair_and_continue_handover(): void
+    {
+        $repair = $this->readyRepair($this->cashier);
+        $sibling = $this->readyRepair($this->cashier);
+        $this->assertSame($repair->customer_id, $sibling->customer_id);
+        app(OpenCashboxSession::class)($this->owner, $this->store, '1000', null);
+
+        $page = Livewire::actingAs($this->cashier)
+            ->test(RepairDetail::class, ['store' => $this->store, 'repair' => $repair])
+            ->assertSee('Ali Demir')
+            ->assertSee('2233')
+            ->set('finalFee', '850,00')
+            ->set('partsCost', '20,00')
+            ->call('editContact')
+            ->set('contactName', 'Ali Yilmaz')
+            ->set('contactPhone', '0555 000 99 88')
+            ->call('saveContact')
+            ->assertHasNoErrors()
+            ->assertSet('editingContact', false)
+            ->assertSet('finalFee', '850,00')
+            ->assertSet('partsCost', '20,00')
+            ->assertSet('revision', $repair->revision + 1)
+            ->assertSee('Ali Yilmaz')
+            ->assertSee('9988')
+            ->assertDontSee('Ali Demir');
+
+        $saved = $repair->fresh();
+        $this->assertSame(['Ali Yilmaz', '0555 000 99 88', '905550009988'], [
+            $saved->contact_name,
+            $saved->contact_phone,
+            $saved->contact_phone_normalized,
+        ]);
+        $this->assertSame(['Ali Demir', '905321112233'], [$saved->customer->name, $saved->customer->phone_normalized]);
+        $this->assertDatabaseHas('activity_log', [
+            'log_name' => 'customer_repairs',
+            'event' => 'repair_contact_updated',
+            'subject_id' => $repair->id,
+            'causer_id' => $this->cashier->id,
+        ]);
+
+        $untouched = $sibling->fresh();
+        $this->assertNull($untouched->contact_name);
+        $this->assertSame($sibling->revision, $untouched->revision);
+        Livewire::actingAs($this->cashier)
+            ->test(RepairDetail::class, ['store' => $this->store, 'repair' => $sibling])
+            ->assertSee('Ali Demir')
+            ->assertSee('2233')
+            ->assertDontSee('Ali Yilmaz');
+
+        Livewire::actingAs($this->cashier)
+            ->test(RepairList::class, ['store' => $this->store])
+            ->set('search', '05550009988')
+            ->assertSee($repair->reference)
+            ->assertSee('Ali Yilmaz')
+            ->assertDontSee($sibling->reference)
+            ->set('search', '05321112233')
+            ->assertSee($sibling->reference)
+            ->assertDontSee($repair->reference);
+
+        $this->actingAs($this->cashier)
+            ->get(route('pos.repairs.ticket', [$this->store, $repair]))
+            ->assertOk()
+            ->assertSee('Ali Yilmaz', false)
+            ->assertSee('9988', false)
+            ->assertDontSee('Ali Demir', false);
+
+        $page->call('startCashIntake')
+            ->assertSeeHtml('data-cash-intake="take"')
+            ->call('confirmHandover')
+            ->assertHasNoErrors();
+
+        $closed = $repair->fresh()->load('payment');
+        $this->assertSame(CustomerRepairStatus::HANDED_OVER, $closed->status);
+        $this->assertSame(85000, $closed->payment->amountMinor());
+        $this->assertSame('Ali Yilmaz', $closed->contact_name);
+        $this->assertSame(CustomerRepairStatus::READY, $sibling->fresh()->status);
     }
 
     private function readyRepair(User $actor, ?string $estimate = null): CustomerRepair

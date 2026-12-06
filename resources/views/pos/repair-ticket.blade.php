@@ -42,11 +42,11 @@
             <dl class="space-y-1 border-b border-dashed border-gray-400 py-2">
                 <div class="flex justify-between gap-2">
                     <dt>{{ __('pos.repairs.fields.customer') }}</dt>
-                    <dd class="text-end font-semibold">{{ $repair->customer?->name }}</dd>
+                    <dd class="text-end font-semibold">{{ $repair->contactName() }}</dd>
                 </div>
                 <div class="flex justify-between gap-2">
                     <dt>{{ __('pos.customer.phone') }}</dt>
-                    <dd dir="ltr" class="text-end font-mono">{{ $repair->customer?->maskedPhone() }}</dd>
+                    <dd dir="ltr" class="text-end font-mono">{{ $repair->maskedContactPhone() }}</dd>
                 </div>
                 <div class="flex justify-between gap-2">
                     <dt>{{ __('pos.repairs.fields.phone_model') }}</dt>
