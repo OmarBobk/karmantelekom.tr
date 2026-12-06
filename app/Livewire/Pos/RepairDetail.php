@@ -8,6 +8,7 @@ use App\Actions\Repairs\CompleteCustomerRepairCosts;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
 use App\Actions\Repairs\RecordRepairCardApproval;
 use App\Actions\Repairs\ResolveRepairTerminalPayment;
+use App\Actions\Repairs\SaveCustomerRepairContact;
 use App\Actions\Repairs\SaveCustomerRepairCosts;
 use App\Actions\Repairs\SaveCustomerRepairEstimate;
 use App\Actions\Repairs\StartRepairCashIntake;
@@ -74,6 +75,12 @@ class RepairDetail extends Component
     #[Locked]
     public ?int $displayedCashIntakeId = null;
 
+    public bool $editingContact = false;
+
+    public string $contactName = '';
+
+    public string $contactPhone = '';
+
     public string $estimatedAmount = '';
 
     public string $partsCost = '';
@@ -105,6 +112,54 @@ class RepairDetail extends Component
         $this->terminalRequestKey = (string) Str::uuid();
         $this->authorizePage();
         $this->syncFrom($repair);
+    }
+
+    public function editContact(): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store)->load('customer:id,name,phone,phone_normalized');
+        $this->resetValidation();
+
+        $this->contactName = $repair->contactName();
+        $this->contactPhone = '';
+        $this->editingContact = true;
+    }
+
+    public function cancelContactEdit(): void
+    {
+        $this->authorizePage();
+        $this->resetValidation();
+        $this->editingContact = false;
+        $this->contactName = '';
+        $this->contactPhone = '';
+    }
+
+    /**
+     * Saves only the contact details. Pending estimate, cost, and handover inputs stay as the
+     * employee typed them: on success only the revision moves forward.
+     */
+    public function saveContact(SaveCustomerRepairContact $save): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store);
+        $this->resetValidation();
+
+        try {
+            $updated = $save(auth()->user(), $store, $repair, $this->contactName, $this->contactPhone, $this->revision);
+        } catch (ValidationException $exception) {
+            if (isset($exception->errors()['revision'])) {
+                $this->syncFrom($repair->fresh());
+                $this->editingContact = false;
+            }
+
+            throw $exception;
+        }
+
+        $this->revision = $updated->revision;
+        $this->editingContact = false;
+        $this->contactName = '';
+        $this->contactPhone = '';
+        $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.contact_saved')]);
     }
 
     public function saveEstimate(SaveCustomerRepairEstimate $save): void

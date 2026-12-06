@@ -19,6 +19,9 @@ use LogicException;
  * @property int $id
  * @property int $store_id
  * @property int $customer_id
+ * @property string|null $contact_name
+ * @property string|null $contact_phone
+ * @property string|null $contact_phone_normalized
  * @property int $sequence
  * @property string $reference
  * @property string $phone_model
@@ -65,7 +68,7 @@ class CustomerRepair extends Model
      * @var list<string>
      */
     protected $fillable = [
-        'store_id', 'customer_id', 'sequence', 'reference', 'phone_model', 'imei', 'reported_fault',
+        'store_id', 'customer_id', 'contact_name', 'contact_phone', 'contact_phone_normalized', 'sequence', 'reference', 'phone_model', 'imei', 'reported_fault',
         'physical_condition', 'accessories_received', 'status', 'estimated_amount', 'parts_cost',
         'technician_cost', 'revision', 'request_key', 'request_fingerprint', 'received_by', 'received_at',
         'started_by', 'started_at', 'ready_by', 'ready_at', 'closed_by', 'closed_at',
@@ -104,6 +107,24 @@ class CustomerRepair extends Model
     public static function formatReference(Store $store, int $sequence): string
     {
         return sprintf('%s-CR-%06d', $store->code, $sequence);
+    }
+
+    /**
+     * The customer name for this job: the corrected one, else the linked customer's.
+     */
+    public function contactName(): string
+    {
+        return $this->contact_name ?? (string) $this->customer?->name;
+    }
+
+    /**
+     * The masked phone for this job: the corrected one, else the linked customer's.
+     */
+    public function maskedContactPhone(): string
+    {
+        $digits = (string) ($this->contact_phone_normalized ?? $this->customer?->phone_normalized);
+
+        return $digits === '' ? '' : '••• '.substr($digits, -4);
     }
 
     public function estimatedAmountMinor(): ?int

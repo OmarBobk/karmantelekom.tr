@@ -588,6 +588,10 @@ Customer-owned phones left at a branch for repair are a **separate** operational
 
 - On a **paid, handed-over** repair that still has a missing parts or technician cost, authorized staff in the assigned branch may use **Complete costs** to fill missing fields only. Already-recorded costs stay fixed. Blank keeps a field unknown; an explicit zero is valid, including a **No cost** shortcut. Under the repair row lock the action checks the revision and writes only the newly filled costs, the revision bump, and an audit entry for the actor and values. The original payment is unchanged.
 
+**Edit customer details (decided 2026-12-06):**
+
+- While a repair is **open** (Received, In progress, or Ready for handover), authorized staff in the assigned branch may use **Edit customer details** beside the customer name to correct the name, the phone, or both. A blank field keeps its current value. The phone uses the same validation and normalization as counter customers. The corrected values are stored **on that repair only**: the linked customer and the customer's other repairs are unchanged. The detail page, repair list and search, and the reprinted intake slip show the repair's own values and fall back to the linked customer per field when none were saved (all existing repairs). Under the repair row lock the action checks the revision, writes the values and the revision bump, and records an audit entry for the actor with the old and new name and masked phones. Pending handover inputs on the page are left as typed. Closed repairs cannot be edited.
+
 ---
 
 ## 10. Customers and Customer Debts

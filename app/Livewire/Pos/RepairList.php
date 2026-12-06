@@ -93,13 +93,19 @@ class RepairList extends Component
                 $builder->where('reference', 'like', $like)
                     ->orWhere('phone_model', 'like', $like)
                     ->orWhere('imei', 'like', $like)
-                    ->orWhereHas('customer', function (Builder $customer) use ($like, $phone): void {
-                        $customer->where('name', 'like', $like);
-
-                        if ($phone !== null) {
-                            $customer->orWhere('phone_normalized', $phone);
-                        }
+                    ->orWhere('contact_name', 'like', $like)
+                    ->orWhere(function (Builder $fallbackName) use ($like): void {
+                        $fallbackName->whereNull('contact_name')
+                            ->whereHas('customer', fn (Builder $customer) => $customer->where('name', 'like', $like));
                     });
+
+                if ($phone !== null) {
+                    $builder->orWhere('contact_phone_normalized', $phone)
+                        ->orWhere(function (Builder $fallbackPhone) use ($phone): void {
+                            $fallbackPhone->whereNull('contact_phone_normalized')
+                                ->whereHas('customer', fn (Builder $customer) => $customer->where('phone_normalized', $phone));
+                        });
+                }
 
                 if (preg_match('/\p{L}/u', $term) !== 1 && $phone === null) {
                     $builder->orWhere('imei', 'like', $like);
