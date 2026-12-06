@@ -241,7 +241,8 @@ class PosCounterUiTest extends TestCase
         app(RecordOpeningBalance::class)($this->owner, $other, $this->cable, 4, null, (string) Str::uuid());
 
         $this->counter()
-            ->assertSeeHtml('item.branches')
+            ->assertSeeHtml('stockFor(item)')
+            ->assertSeeHtml('availableLabel(stockFor(item))')
             ->call('suggestProducts', 'USB')
             ->assertReturned(function (array $rows): bool {
                 if (count($rows) !== 1 || $rows[0]['id'] !== $this->cable->id) {

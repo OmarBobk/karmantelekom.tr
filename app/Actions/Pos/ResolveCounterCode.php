@@ -113,11 +113,12 @@ final class ResolveCounterCode
 
         $limit = max(1, $limit);
         $definitions = ProductDefinition::query()
+            ->with(['category:id,name'])
             ->where('is_active', true)
             ->orderBy('name')
             ->orderBy('id')
             ->limit($limit + 1)
-            ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']);
+            ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode', 'catalog_category_id']);
 
         $truncated = $definitions->count() > $limit;
         $page = $definitions->take($limit);
@@ -137,7 +138,7 @@ final class ResolveCounterCode
      * model use a contains match so Arabic and English typing both work. Prices stay out of this
      * payload; branch quantities are physical on-hand (quantity products) or available units.
      *
-     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
+     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, category_id: ?int, category: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
      *
      * @throws AuthorizationException
      */
@@ -159,7 +160,7 @@ final class ResolveCounterCode
         $reasons = [];
 
         foreach ([CatalogIdentifierType::BARCODE, CatalogIdentifierType::SKU] as $type) {
-            foreach (ProductDefinition::query()->where('is_active', true)->whereIn($type->column(), $candidates)->orderBy('name')->orderBy('id')->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']) as $definition) {
+            foreach (ProductDefinition::query()->with(['category:id,name'])->where('is_active', true)->whereIn($type->column(), $candidates)->orderBy('name')->orderBy('id')->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode', 'catalog_category_id']) as $definition) {
                 $matched[$definition->id] = $definition;
                 $reasons[$definition->id] = $type->value;
             }
@@ -168,12 +169,13 @@ final class ResolveCounterCode
         if (count($matched) < $limit) {
             $like = '%'.addcslashes($term, '%_\\').'%';
             $named = ProductDefinition::query()
+                ->with(['category:id,name'])
                 ->where('is_active', true)
                 ->where(fn ($query) => $query->where('name', 'like', $like)->orWhere('model', 'like', $like))
                 ->orderBy('name')
                 ->orderBy('id')
                 ->limit($limit)
-                ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode']);
+                ->get(['id', 'name', 'model', 'sku', 'barcode', 'tracking_mode', 'catalog_category_id']);
 
             foreach ($named as $definition) {
                 if (isset($matched[$definition->id])) {
@@ -311,7 +313,7 @@ final class ResolveCounterCode
 
     /**
      * @param  list<array{code: string, quantity: int}>  $branches
-     * @return array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, branches: list<array{code: string, quantity: int}>}
+     * @return array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, category_id: ?int, category: ?string, branches: list<array{code: string, quantity: int}>}
      */
     private function suggestionRow(ProductDefinition $definition, array $branches = []): array
     {
@@ -321,6 +323,8 @@ final class ResolveCounterCode
             'model' => $definition->model,
             'sku' => $definition->sku === null ? null : (string) $definition->sku,
             'barcode' => $definition->barcode === null ? null : (string) $definition->barcode,
+            'category_id' => $definition->catalog_category_id === null ? null : (int) $definition->catalog_category_id,
+            'category' => $definition->category?->name,
             'branches' => $branches,
         ];
     }

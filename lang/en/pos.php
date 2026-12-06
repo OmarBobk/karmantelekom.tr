@@ -526,10 +526,19 @@ return [
         ],
     ],
 
+    'catalog' => [
+        'all' => 'All',
+        'available' => 'Available: :count',
+        'empty' => 'No products to show yet.',
+        'empty_filter' => 'No products match this filter.',
+        'truncated' => 'Showing part of the catalog. Type to find more products.',
+        'uncategorized' => 'Other',
+    ],
+
     'scan' => [
-        'label' => 'Scan or type a barcode, SKU, IMEI, or serial',
-        'help' => 'Press Enter to add the exact code. Typing a name shows matching products.',
-        'placeholder' => 'Barcode, SKU, IMEI, serial, or name',
+        'label' => 'Find a product',
+        'help' => 'Browse the catalog below, type to filter, or press Enter to add an exact barcode, SKU, IMEI, or serial.',
+        'placeholder' => 'Search for a product…',
         'submit' => 'Add',
         'search_results' => 'Products matching “:term”',
         'no_search_results' => 'No product matches “:term”.',

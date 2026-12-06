@@ -31,11 +31,18 @@
         suggestionLoading: false,
         suggestionError: false,
         searchGen: 0,
+        categoryId: null,
+        catalogLimit: 48,
+        storeCode: @js($store->code),
         labels: {
             results: @js(__('pos.scan.search_results', ['term' => '__TERM__'])),
             empty: @js(__('pos.scan.no_search_results', ['term' => '__TERM__'])),
             loading: @js(__('pos.scan.search_loading')),
             error: @js(__('pos.scan.search_error')),
+            available: @js(__('pos.catalog.available', ['count' => '__COUNT__'])),
+            emptyCatalog: @js(__('pos.catalog.empty')),
+            emptyFilter: @js(__('pos.catalog.empty_filter')),
+            uncategorized: @js(__('pos.catalog.uncategorized')),
             matchedBy: {
                 barcode: @js(__('pos.scan.matched_by.barcode')),
                 sku: @js(__('pos.scan.matched_by.sku')),
@@ -61,6 +68,9 @@
         label(template, term) {
             return template.replaceAll('__TERM__', term);
         },
+        availableLabel(count) {
+            return this.labels.available.replaceAll('__COUNT__', String(count));
+        },
         normalizeDigits(value) {
             return String(value)
                 .replace(/[٠-٩]/g, (digit) => '٠١٢٣٤٥٦٧٨٩'.indexOf(digit))
@@ -81,36 +91,62 @@
                 this.indexReady = false;
             }
         },
-        matchLocal(term) {
+        categories() {
+            const map = new Map();
+            for (const product of this.index) {
+                if (product.category_id == null || ! product.category) {
+                    continue;
+                }
+                map.set(product.category_id, product.category);
+            }
+            return [...map.entries()]
+                .map(([id, name]) => ({ id, name }))
+                .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { sensitivity: 'base' }));
+        },
+        stockFor(product) {
+            if (! Array.isArray(product.branches)) {
+                return 0;
+            }
+            const branch = product.branches.find((row) => row.code === this.storeCode);
+            return branch ? Number(branch.quantity) || 0 : 0;
+        },
+        matchReason(product, term) {
             const raw = term.trim();
             const normalized = this.normalizeDigits(raw);
             const needle = raw.toLocaleLowerCase();
+            const barcode = product.barcode == null ? null : String(product.barcode);
+            const sku = product.sku == null ? null : String(product.sku);
+
+            if (barcode !== null && (barcode === raw || barcode === normalized)) {
+                return 'barcode';
+            }
+            if (sku !== null && (sku === raw || sku === normalized)) {
+                return 'sku';
+            }
+            if (String(product.name).toLocaleLowerCase().includes(needle)
+                || (product.model && String(product.model).toLocaleLowerCase().includes(needle))) {
+                return 'name';
+            }
+            return null;
+        },
+        matchLocal(term, limit = 48) {
             const results = [];
-
-            for (const product of this.index) {
-                let match = null;
-                const barcode = product.barcode == null ? null : String(product.barcode);
-                const sku = product.sku == null ? null : String(product.sku);
-
-                if (barcode !== null && (barcode === raw || barcode === normalized)) {
-                    match = 'barcode';
-                } else if (sku !== null && (sku === raw || sku === normalized)) {
-                    match = 'sku';
-                } else if (String(product.name).toLocaleLowerCase().includes(needle)
-                    || (product.model && String(product.model).toLocaleLowerCase().includes(needle))) {
-                    match = 'name';
-                }
-
+            for (const product of this.filterCategory(this.index)) {
+                const match = this.matchReason(product, term);
                 if (match) {
                     results.push({ ...product, match });
                 }
-
-                if (results.length >= 8) {
+                if (results.length >= limit) {
                     break;
                 }
             }
-
             return results;
+        },
+        filterCategory(rows) {
+            if (this.categoryId == null) {
+                return rows;
+            }
+            return rows.filter((product) => product.category_id === this.categoryId);
         },
         mergeSuggestions(localRows, serverRows) {
             const merged = [];
@@ -122,12 +158,25 @@
                 }
                 seen.add(row.id);
                 merged.push(row);
-                if (merged.length >= 8) {
+                if (merged.length >= this.catalogLimit) {
                     break;
                 }
             }
 
             return merged;
+        },
+        displayedProducts() {
+            const term = this.code.trim();
+            if (term.length >= 2 && this.suggestions.length > 0) {
+                return this.filterCategory(this.suggestions).slice(0, this.catalogLimit);
+            }
+            if (! this.indexReady) {
+                return [];
+            }
+            if (term.length >= 1) {
+                return this.matchLocal(term, this.catalogLimit);
+            }
+            return this.filterCategory(this.index).slice(0, this.catalogLimit);
         },
         typed() {
             clearTimeout(this.timer);
@@ -149,7 +198,7 @@
             this.suggestionTerm = term;
 
             if (this.indexReady) {
-                this.suggestions = this.matchLocal(term);
+                this.suggestions = this.matchLocal(term, this.catalogLimit);
                 const needsServer = this.suggestions.length === 0 || this.indexTruncated;
                 if (! needsServer) {
                     this.suggestionLoading = false;
@@ -166,7 +215,7 @@
                     if (gen !== this.searchGen || this.pendingScans > 0) {
                         return;
                     }
-                    const local = this.indexReady ? this.matchLocal(term) : [];
+                    const local = this.indexReady ? this.matchLocal(term, this.catalogLimit) : [];
                     this.suggestions = this.indexTruncated || local.length === 0
                         ? this.mergeSuggestions(local, rows ?? [])
                         : local;
@@ -240,7 +289,7 @@
     </div>
 
     <div class="grid items-start gap-4 lg:grid-cols-12">
-        {{-- Scan, search, and customer --}}
+        {{-- Browse / search catalog --}}
         <section aria-labelledby="pos-scan-title" class="space-y-4 lg:col-span-7">
             <form role="search" x-on:submit.prevent="submit()" class="{{ $panelClass }} p-4 sm:p-5">
                 <label id="pos-scan-title" for="pos-code" class="block text-sm font-semibold text-pos-ink">{{ __('pos.scan.label') }}</label>
@@ -252,8 +301,8 @@
                             x-model="code"
                             x-on:input="typed()"
                             id="pos-code"
-                            type="text"
-                            inputmode="text"
+                            type="search"
+                            inputmode="search"
                             enterkeyhint="go"
                             maxlength="80"
                             autocomplete="off"
@@ -268,100 +317,80 @@
                     </div>
                 </fieldset>
 
-                {{-- Suggestions stay local until Enter/click; hide while a scan is in flight so a late reply cannot replace it. --}}
-                <div x-show="pendingScans === 0" x-cloak>
-                    <div class="mt-3" x-show="suggestionLoading && suggestions.length === 0" aria-live="polite">
+                <div class="mt-3 flex flex-wrap gap-2" x-show="categories().length > 0" x-cloak role="toolbar" aria-label="{{ __('pos.catalog.all') }}">
+                    <button
+                        type="button"
+                        class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium transition"
+                        x-bind:class="categoryId === null ? 'bg-pos-gold text-white shadow-sm' : 'bg-white text-pos-ink ring-1 ring-pos-navy-line hover:bg-pos-navy-mid'"
+                        x-on:click="categoryId = null"
+                    >{{ __('pos.catalog.all') }}</button>
+                    <template x-for="category in categories()" :key="category.id">
+                        <button
+                            type="button"
+                            class="inline-flex min-h-10 items-center rounded-full px-3.5 text-sm font-medium transition"
+                            x-bind:class="categoryId === category.id ? 'bg-pos-gold text-white shadow-sm' : 'bg-white text-pos-ink ring-1 ring-pos-navy-line hover:bg-pos-navy-mid'"
+                            x-on:click="categoryId = category.id"
+                            x-text="category.name"
+                        ></button>
+                    </template>
+                </div>
+
+                {{-- Catalog stays local until Enter/click; hide while a scan is in flight so a late reply cannot replace it. --}}
+                <div class="mt-4" x-show="pendingScans === 0" x-cloak>
+                    <div x-show="!indexReady && !indexError" aria-live="polite">
                         <p class="text-sm text-pos-muted" x-text="labels.loading"></p>
                     </div>
-                    <div class="mt-3" x-show="!suggestionLoading && suggestionError && suggestions.length === 0" role="alert">
+                    <div x-show="indexError && displayedProducts().length === 0" role="alert">
                         <p class="text-sm text-red-700" x-text="labels.error"></p>
                     </div>
-                    <div class="mt-3" x-show="suggestions.length > 0" aria-live="polite">
-                        <p class="text-xs font-medium text-pos-muted" x-text="label(labels.results, suggestionTerm)"></p>
-                        <ul class="mt-2 grid gap-2 sm:grid-cols-2" data-pos-suggestions>
-                            <template x-for="item in suggestions" :key="item.id">
+                    <div x-show="suggestionLoading && displayedProducts().length === 0" aria-live="polite">
+                        <p class="text-sm text-pos-muted" x-text="labels.loading"></p>
+                    </div>
+                    <div x-show="!suggestionLoading && suggestionError && displayedProducts().length === 0" role="alert">
+                        <p class="text-sm text-red-700" x-text="labels.error"></p>
+                    </div>
+
+                    <div x-show="displayedProducts().length > 0" aria-live="polite">
+                        <p class="text-xs font-medium text-pos-muted" x-show="suggestionTerm.trim().length >= 2" x-text="label(labels.results, suggestionTerm)"></p>
+                        <ul class="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-pos-suggestions>
+                            <template x-for="item in displayedProducts()" :key="item.id">
                                 <li>
                                     <button
                                         type="button"
-                                        class="flex min-h-24 w-full flex-col justify-between gap-2 rounded-2xl bg-pos-paper/70 px-4 py-3 text-start ring-1 ring-black/5 transition hover:bg-blue-50 hover:ring-pos-gold/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pos-gold"
+                                        class="flex min-h-[8.5rem] w-full flex-col justify-between gap-3 rounded-2xl bg-pos-paper/80 px-4 py-3.5 text-start ring-1 ring-pos-navy-line transition hover:bg-white hover:ring-pos-gold/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-pos-gold"
                                         x-on:click="pick(item.id)"
+                                        @disabled(! $cartEditable)
                                     >
                                         <span class="min-w-0">
-                                            <span class="block text-xs text-pos-muted" x-text="labels.matchedBy[item.match] || labels.matchedBy.name"></span>
+                                            <span class="block text-xs text-pos-muted" x-text="item.category || labels.uncategorized"></span>
                                             <span class="mt-1 block text-base font-semibold text-pos-ink">
                                                 <span x-text="item.name"></span>
                                                 <span class="font-medium text-pos-muted" x-show="item.model"> · <span x-text="item.model"></span></span>
                                             </span>
-                                            <span class="mt-1 block text-sm text-pos-muted">
-                                                <bdi dir="ltr" class="font-mono" x-show="item.match === 'barcode' && item.barcode" x-text="item.barcode"></bdi>
-                                                <bdi dir="ltr" class="font-mono" x-show="item.match === 'sku' && item.sku" x-text="item.sku"></bdi>
-                                            </span>
                                         </span>
-                                        <span
-                                            class="flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-pos-muted"
-                                            x-show="Array.isArray(item.branches) && item.branches.length > 0"
-                                        >
-                                            <template x-for="branch in item.branches" :key="branch.code">
-                                                <span>
-                                                    <bdi dir="ltr" class="font-mono font-semibold text-pos-ink" x-text="branch.code"></bdi>
-                                                    <span aria-hidden="true">:</span>
-                                                    <bdi dir="ltr" class="font-mono tabular-nums" x-text="branch.quantity"></bdi>
-                                                </span>
-                                            </template>
-                                        </span>
+                                        <span class="text-xs text-pos-muted" x-text="availableLabel(stockFor(item))"></span>
                                     </button>
                                 </li>
                             </template>
                         </ul>
-                        <p class="mt-1 text-xs text-pos-muted" x-show="suggestionLoading">{{ __('pos.scan.search_updating') }}</p>
+                        <p class="mt-2 text-xs text-pos-muted" x-show="suggestionLoading">{{ __('pos.scan.search_updating') }}</p>
+                        <p class="mt-2 text-xs text-pos-muted" x-show="indexTruncated && code.trim().length < 1">{{ __('pos.catalog.truncated') }}</p>
                     </div>
+
                     <p
-                        class="mt-3 text-sm text-pos-muted"
+                        class="text-sm text-pos-muted"
                         aria-live="polite"
-                        x-show="!suggestionLoading && !suggestionError && suggestionTerm.trim().length >= 2 && suggestions.length === 0"
-                        x-text="label(labels.empty, suggestionTerm)"
+                        x-show="indexReady && !suggestionLoading && !suggestionError && displayedProducts().length === 0 && code.trim().length >= 2"
+                        x-text="label(labels.empty, code.trim())"
+                    ></p>
+                    <p
+                        class="text-sm text-pos-muted"
+                        aria-live="polite"
+                        x-show="indexReady && !suggestionLoading && displayedProducts().length === 0 && code.trim().length < 2"
+                        x-text="categoryId === null ? labels.emptyCatalog : labels.emptyFilter"
                     ></p>
                 </div>
             </form>
-
-            <div class="{{ $panelClass }} px-4 py-3 sm:px-5" aria-labelledby="pos-customer-title" role="group">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="min-w-0">
-                        <p id="pos-customer-title" class="text-sm font-semibold text-pos-ink">{{ __('pos.customer.title') }}</p>
-                        @if ($selectedCustomer)
-                            <p class="mt-0.5 text-base text-pos-ink">
-                                <span class="font-medium">{{ $selectedCustomer->name }}</span>
-                                <bdi dir="ltr" class="ms-1 font-mono text-sm text-pos-muted">{{ $selectedCustomer->maskedPhone() }}</bdi>
-                            </p>
-                        @else
-                            <p class="mt-0.5 text-sm text-pos-muted">{{ __('pos.customer.walk_in') }}</p>
-                        @endif
-                    </div>
-                    <div class="flex flex-wrap gap-2">
-                        <button type="button" wire:click="openCustomer" @disabled(! $cartEditable) aria-haspopup="dialog" class="{{ $secondaryButton }}">
-                            {{ $selectedCustomer ? __('pos.customer.change') : __('pos.customer.choose') }}
-                        </button>
-                        @if ($selectedCustomer)
-                            <button type="button" wire:click="clearCustomer" @disabled(! $cartEditable) class="{{ $secondaryButton }}">{{ __('pos.customer.remove') }}</button>
-                        @endif
-                    </div>
-                </div>
-                @error('customer')
-                    <p class="mt-2 text-sm text-red-700" role="alert">{{ $message }}</p>
-                @enderror
-                @if (($canSellOnCredit && $selectedCustomer) || $creditAmount !== '')
-                    <fieldset class="mt-3 min-w-0 border-t border-black/5 pt-3" @disabled(! $cartEditable)>
-                        <x-operations.money-input
-                            id="pos-credit-amount"
-                            wire:model="creditAmount"
-                            error="credit_amount"
-                            :label="__('pos.credit.label')"
-                            placeholder="0"
-                        />
-                        <p class="mt-1 text-xs text-pos-muted">{{ __('pos.credit.help') }}</p>
-                    </fieldset>
-                @endif
-            </div>
         </section>
 
         {{-- Invoice rail: cart, payment, completion, recovery --}}
@@ -380,6 +409,46 @@
                         {{ __('pos.cart.items_label') }}:
                         <span class="font-semibold tabular-nums text-pos-rail-text">{{ count($cartLines) }}</span>
                     </span>
+                </div>
+
+                {{-- Customer belongs with the sale/checkout, not the product browser. --}}
+                <div class="border-b border-pos-navy-line px-5 py-3" aria-labelledby="pos-customer-title" role="group">
+                    <div class="flex flex-wrap items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p id="pos-customer-title" class="text-xs font-medium text-pos-rail-muted">{{ __('pos.customer.title') }}</p>
+                            @if ($selectedCustomer)
+                                <p class="mt-0.5 text-sm text-pos-rail-text">
+                                    <span class="font-semibold">{{ $selectedCustomer->name }}</span>
+                                    <bdi dir="ltr" class="ms-1 font-mono text-xs text-pos-rail-muted">{{ $selectedCustomer->maskedPhone() }}</bdi>
+                                </p>
+                            @else
+                                <p class="mt-0.5 text-sm text-pos-rail-muted">{{ __('pos.customer.walk_in') }}</p>
+                            @endif
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button type="button" wire:click="openCustomer" @disabled(! $cartEditable) aria-haspopup="dialog" class="{{ $railSecondaryButton }}">
+                                {{ $selectedCustomer ? __('pos.customer.change') : __('pos.customer.choose') }}
+                            </button>
+                            @if ($selectedCustomer)
+                                <button type="button" wire:click="clearCustomer" @disabled(! $cartEditable) class="{{ $railSecondaryButton }}">{{ __('pos.customer.remove') }}</button>
+                            @endif
+                        </div>
+                    </div>
+                    @error('customer')
+                        <p class="mt-2 text-sm text-red-700" role="alert">{{ $message }}</p>
+                    @enderror
+                    @if (($canSellOnCredit && $selectedCustomer) || $creditAmount !== '')
+                        <fieldset class="mt-3 min-w-0 border-t border-pos-navy-line pt-3" @disabled(! $cartEditable)>
+                            <x-operations.money-input
+                                id="pos-credit-amount"
+                                wire:model="creditAmount"
+                                error="credit_amount"
+                                :label="__('pos.credit.label')"
+                                placeholder="0"
+                            />
+                            <p class="mt-1 text-xs text-pos-rail-muted">{{ __('pos.credit.help') }}</p>
+                        </fieldset>
+                    @endif
                 </div>
 
                 @if (! $cartEditable)

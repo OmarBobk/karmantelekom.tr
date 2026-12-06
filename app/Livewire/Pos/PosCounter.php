@@ -286,7 +286,7 @@ class PosCounter extends Component
      *
      * #[Json] invokes the method directly (no container DI), so the resolver is resolved here.
      *
-     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, branches: list<array{code: string, quantity: int}>}>, truncated: bool}
+     * @return array{items: list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, category_id: ?int, category: ?string, branches: list<array{code: string, quantity: int}>}>, truncated: bool}
      */
     #[Json]
     public function productIndex(): array
@@ -297,7 +297,7 @@ class PosCounter extends Component
     /**
      * Lightweight server suggestions while the local index is cold or missing a match.
      *
-     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
+     * @return list<array{id: int, name: string, model: ?string, sku: ?string, barcode: ?string, category_id: ?int, category: ?string, match: string, branches: list<array{code: string, quantity: int}>}>
      */
     #[Json]
     public function suggestProducts(string $term): array
