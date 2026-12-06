@@ -2,7 +2,7 @@
     $posLocale = \App\Livewire\Backend\OperationalLocale::resolve();
     $posDirection = \App\Livewire\Backend\OperationalLocale::direction();
     $posStore = $posStore ?? null;
-    $navBase = 'inline-flex min-h-10 shrink-0 items-center rounded-xl px-3 text-sm font-medium transition-colors';
+    $navBase = 'inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-3 text-sm font-medium transition-colors';
     // Idle uses ink (not muted) so Arabic labels stay readable on the paper header.
     $navIdle = $navBase.' text-pos-ink/80 hover:bg-white hover:text-pos-ink';
     $navActive = $navBase.' bg-pos-gold text-white shadow-sm';
@@ -138,24 +138,25 @@
         {{-- Priority+ header: brand + primary destinations stay visible; secondary pages collapse into More. --}}
         {{-- Solid bg (no backdrop-blur): blur creates a containing block that clips absolute menus in Chromium. --}}
         <header class="sticky top-0 z-40 overflow-visible border-b border-pos-navy-line/80 bg-pos-paper print:hidden">
-            <div class="pos-shell flex flex-nowrap items-center gap-2 overflow-visible py-2.5 sm:gap-3">
-                <a href="{{ route('pos.home') }}" class="flex min-h-10 shrink-0 items-center gap-2 text-sm font-semibold text-pos-ink sm:text-base">
-                    <img src="{{ asset('assets/images/karmantelekom_logo.png') }}" class="h-7 w-auto sm:h-8" alt="">
-                    <span class="leading-snug">
+            {{-- Below sm the nav drops to its own full-width row; from sm up everything shares one row. --}}
+            <div class="pos-shell flex flex-wrap items-center gap-x-2 gap-y-2 overflow-visible py-2.5 sm:flex-nowrap sm:gap-3">
+                <a href="{{ route('pos.home') }}" class="order-1 flex min-h-10 shrink-0 items-center gap-2 text-sm font-semibold text-pos-ink sm:order-none sm:text-base">
+                    <img src="{{ asset('assets/images/karmantelekom_logo.png') }}" class="h-7 w-auto sm:h-8" alt="{{ $posStore ? __('pos.title') : '' }}">
+                    <span @class(['leading-snug', 'hidden sm:inline' => $posStore])>
                         <span class="hidden text-[0.7rem] font-medium text-pos-muted sm:block">Karman Telekom</span>
                         <span>{{ __('pos.title') }}</span>
                     </span>
                 </a>
 
                 @if ($posStore)
-                    <span class="hidden min-w-0 max-w-[11rem] truncate rounded-full bg-white px-2.5 py-1.5 text-xs font-medium text-pos-ink ring-1 ring-pos-navy-line sm:inline-flex sm:max-w-[14rem] sm:text-sm md:max-w-none">
-                        <bdi dir="ltr" class="font-mono">{{ $posStore->code }}</bdi>
+                    <span class="order-1 inline-flex min-w-0 flex-1 truncate rounded-full bg-white px-2.5 py-1.5 text-xs font-medium text-pos-ink ring-1 ring-pos-navy-line sm:order-none sm:max-w-[14rem] sm:flex-none sm:text-sm md:max-w-none">
+                        <bdi dir="ltr" class="shrink-0 font-mono">{{ $posStore->code }}</bdi>
                         <span class="mx-1 text-pos-muted">·</span>
                         <span class="truncate">{{ $posStore->name }}</span>
                     </span>
 
                     {{-- No overflow-x here: it clips absolute dropdown panels. Priority+ keeps this row short. --}}
-                    <nav aria-label="{{ __('pos.nav.label') }}" class="flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-visible">
+                    <nav aria-label="{{ __('pos.nav.label') }}" class="order-3 flex w-full min-w-0 flex-nowrap items-center gap-1 overflow-visible max-sm:[&>*]:flex-1 sm:order-none sm:w-auto sm:flex-1">
                         <a href="{{ route('pos.counter', $posStore) }}" @class([request()->routeIs('pos.counter') ? $navActive : $navIdle]) @if (request()->routeIs('pos.counter')) aria-current="page" @endif>{{ __('pos.nav.counter') }}</a>
                         <a href="{{ route('pos.sales', $posStore) }}" @class([request()->routeIs('pos.sales*') ? $navActive : $navIdle]) @if (request()->routeIs('pos.sales*')) aria-current="page" @endif>{{ __('pos.nav.sales') }}</a>
 
@@ -168,7 +169,7 @@
                                 <button
                                     type="button"
                                     x-ref="trigger"
-                                    class="{{ $moreActive ? $navActive : $navIdle }} gap-1"
+                                    class="{{ $moreActive ? $navActive : $navIdle }} gap-1 max-sm:w-full"
                                     x-on:click="toggle()"
                                     x-bind:aria-expanded="open.toString()"
                                     aria-haspopup="menu"
@@ -204,7 +205,7 @@
                 @endif
 
                 <div
-                    class="relative ms-auto shrink-0"
+                    class="relative order-2 ms-auto shrink-0 sm:order-none"
                     x-data="posNavMenu({ align: 'end' })"
                     x-on:keydown.escape.window="close()"
                 >
@@ -234,12 +235,6 @@
                             class="fixed z-[80] w-52 rounded-2xl bg-white p-1.5 shadow-lg ring-1 ring-pos-navy-line"
                             x-bind:style="menuStyle"
                         >
-                            @if ($posStore)
-                                <p class="truncate px-3 py-2 text-xs text-pos-muted sm:hidden">
-                                    <bdi dir="ltr" class="font-mono">{{ $posStore->code }}</bdi>
-                                    · {{ $posStore->name }}
-                                </p>
-                            @endif
                             <form method="POST" action="{{ route('pos.locale') }}" role="none">
                                 @csrf
                                 <input type="hidden" name="locale" value="{{ $posLocale === 'ar' ? 'en' : 'ar' }}">
