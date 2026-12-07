@@ -78,6 +78,10 @@ class StartSaleCashIntake
                 throw ValidationException::withMessages(['attempt' => __('pos.errors.terminal_payment_pending')]);
             }
 
+            if (! $locked->isFrozen()) {
+                ReviewCheckout::assertCustomerSelectable($store, $locked->customer_id);
+            }
+
             if ($locked->creditMinor() > 0 && ! $locked->isFrozen()) {
                 ReviewCheckout::assertCreditAllowed($actor, $store, $locked->customer_id);
             }

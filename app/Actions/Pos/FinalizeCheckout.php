@@ -163,6 +163,10 @@ class FinalizeCheckout
         BranchOrderHolds::assertPaidAtPickup($locked);
         $creditMinor = $locked->creditMinor();
 
+        if (! $locked->isFrozen()) {
+            ReviewCheckout::assertCustomerSelectable($store, $locked->customer_id);
+        }
+
         if ($creditMinor > 0 && ! $locked->isFrozen()) {
             ReviewCheckout::assertCreditAllowed($actor, $store, $locked->customer_id);
         }

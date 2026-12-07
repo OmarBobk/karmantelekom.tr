@@ -117,6 +117,10 @@ class IntakeCustomerRepair
                     throw ValidationException::withMessages(['customer_id' => __('pos.repairs.errors.customer_unavailable')]);
                 }
 
+                if ($customer->isArchived()) {
+                    throw ValidationException::withMessages(['customer_id' => __('pos.customer.errors.archived_selected', ['name' => $customer->name])]);
+                }
+
                 $sequenceRow->last_number++;
                 $sequenceRow->save();
                 $sequence = $sequenceRow->last_number;

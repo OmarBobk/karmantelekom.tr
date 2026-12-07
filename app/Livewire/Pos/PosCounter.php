@@ -515,6 +515,7 @@ class PosCounter extends Component
             ->values()
             ->all();
         $this->customerSearchedFor = $term;
+        $this->resetValidation(['customer_phone']);
 
         if ($this->customerResults === [] && $term !== '') {
             if (preg_match('/\p{L}/u', $term) === 1) {
@@ -522,13 +523,19 @@ class PosCounter extends Component
             } else {
                 $this->newCustomerPhone = $term;
             }
+
+            $archived = FindCounterCustomers::archivedPhoneMatch($store, $term);
+
+            if ($archived !== null) {
+                $this->addError('customer_phone', SaveCounterCustomer::archivedMessage(auth()->user(), $archived));
+            }
         }
     }
 
     public function selectCustomer(int $customerId): void
     {
         $store = $this->authorizeCounter();
-        $customer = $store->customers()->find($customerId);
+        $customer = $store->customers()->active()->find($customerId);
 
         if ($customer === null) {
             $this->notify('error', __('pos.customer.errors.unavailable'));
