@@ -117,6 +117,15 @@ class CustomerRepairPaymentTest extends TestCase
             ->assertSee('KT01-CR-000001', false)
             ->assertSee(__('pos.repairs.service_entry'), false)
             ->assertSee('900,00', false);
+
+        Livewire::actingAs($this->cashier)
+            ->test(RepairList::class, ['store' => $this->store])
+            ->set('tab', 'closed')
+            ->assertSee('KT01-CR-000001')
+            ->assertSee(__('pos.repairs.statuses.handed_over'))
+            ->assertSee('900,00')
+            ->assertSee(CustomerRepairPaymentMethod::CASH->label())
+            ->assertSee(__('pos.repairs.closed_on'));
     }
 
     #[Test]

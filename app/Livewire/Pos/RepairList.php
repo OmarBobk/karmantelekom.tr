@@ -69,21 +69,21 @@ class RepairList extends Component
         $open = $this->tab !== 'closed';
         $term = mb_substr(Str::squish($this->search), 0, 80);
 
+        $openStatuses = [
+            CustomerRepairStatus::RECEIVED->value,
+            CustomerRepairStatus::IN_PROGRESS->value,
+            CustomerRepairStatus::READY->value,
+        ];
+        $closedStatuses = [
+            CustomerRepairStatus::HANDED_OVER->value,
+            CustomerRepairStatus::RETURNED_UNREPAIRED->value,
+        ];
+
         $query = CustomerRepair::query()
             ->with(['customer:id,name,phone,phone_normalized'])
+            ->when(! $open, fn (Builder $builder) => $builder->with(['payment']))
             ->where('store_id', $store->id)
-            ->when(
-                $open,
-                fn (Builder $builder) => $builder->whereIn('status', [
-                    CustomerRepairStatus::RECEIVED->value,
-                    CustomerRepairStatus::IN_PROGRESS->value,
-                    CustomerRepairStatus::READY->value,
-                ]),
-                fn (Builder $builder) => $builder->whereIn('status', [
-                    CustomerRepairStatus::HANDED_OVER->value,
-                    CustomerRepairStatus::RETURNED_UNREPAIRED->value,
-                ]),
-            );
+            ->whereIn('status', $open ? $openStatuses : $closedStatuses);
 
         if ($term !== '') {
             $like = '%'.addcslashes($term, '%_\\').'%';
@@ -118,10 +118,18 @@ class RepairList extends Component
             ->orderByDesc('id')
             ->paginate(self::PER_PAGE);
 
+        $counts = CustomerRepair::query()
+            ->where('store_id', $store->id)
+            ->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')
+            ->pluck('total', 'status');
+
         return view('livewire.pos.repair-list', [
             'store' => $store,
             'repairs' => $repairs,
             'open' => $open,
+            'openCount' => (int) collect($openStatuses)->sum(fn (string $status): int => (int) ($counts[$status] ?? 0)),
+            'closedCount' => (int) collect($closedStatuses)->sum(fn (string $status): int => (int) ($counts[$status] ?? 0)),
             ...$this->localeViewData(),
         ])->layout('layouts.pos', ['title' => __('pos.repairs.title'), 'posStore' => $store]);
     }
