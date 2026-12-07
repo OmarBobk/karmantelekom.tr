@@ -11,6 +11,7 @@
 
     $moreLinks = [];
     $moreActive = false;
+    $canViewCustomerDirectory = (bool) auth()->user()?->can('viewAny', \App\Models\Customer::class);
     if ($posStore) {
         if (auth()->user()?->can('discoverListings', $posStore)) {
             $isActive = request()->routeIs('pos.network');
@@ -36,6 +37,9 @@
             $isActive = request()->routeIs('pos.customers*');
             $moreActive = $moreActive || $isActive;
             $moreLinks[] = ['href' => route('pos.customers', $posStore), 'label' => __('pos.nav.customers'), 'active' => $isActive];
+        }
+        if ($canViewCustomerDirectory) {
+            $moreLinks[] = ['href' => route('pos.customer-directory'), 'label' => __('pos.nav.customer_directory'), 'active' => false];
         }
         if (auth()->user()?->can('manageCashbox', $posStore)) {
             $isActive = request()->routeIs('pos.cashbox');
@@ -201,7 +205,11 @@
                         @endif
                     </nav>
                 @else
-                    <div class="flex-1"></div>
+                    <nav aria-label="{{ __('pos.nav.label') }}" class="order-3 flex w-full min-w-0 items-center gap-1 sm:order-none sm:w-auto sm:flex-1">
+                        @if ($canViewCustomerDirectory)
+                            <a href="{{ route('pos.customer-directory') }}" @class([request()->routeIs('pos.customer-directory') ? $navActive : $navIdle]) @if (request()->routeIs('pos.customer-directory')) aria-current="page" @endif>{{ __('pos.nav.customer_directory') }}</a>
+                        @endif
+                    </nav>
                 @endif
 
                 <div

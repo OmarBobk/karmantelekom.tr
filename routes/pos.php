@@ -12,6 +12,7 @@ use App\Livewire\Pos\CashboxPage;
 use App\Livewire\Pos\CashboxSessionPage;
 use App\Livewire\Pos\CustomerAccountPage;
 use App\Livewire\Pos\CustomerAccounts;
+use App\Livewire\Pos\CustomerDirectory;
 use App\Livewire\Pos\ExpensesPage;
 use App\Livewire\Pos\NetworkListings;
 use App\Livewire\Pos\NetworkReservations;
@@ -22,11 +23,15 @@ use App\Livewire\Pos\RepairIntake;
 use App\Livewire\Pos\RepairList;
 use App\Livewire\Pos\SalesHistory;
 use App\Livewire\Pos\StorefrontOrders;
+use App\Models\Customer;
 use Illuminate\Support\Facades\Route;
 
 // Every page and action re-checks use_pos and store membership; see StorePolicy::usePos.
 Route::get('/', PosHome::class)->name('home');
 Route::post('locale', PosLocaleController::class)->name('locale');
+Route::get('customers', CustomerDirectory::class)
+    ->middleware('can:viewAny,'.Customer::class)
+    ->name('customer-directory');
 Route::get('{store}', PosCounter::class)
     ->middleware('can:usePos,store')
     ->whereNumber('store')

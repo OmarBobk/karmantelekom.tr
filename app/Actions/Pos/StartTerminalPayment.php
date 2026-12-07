@@ -98,6 +98,10 @@ class StartTerminalPayment
 
             BranchOrderHolds::assertPaidAtPickup($locked);
 
+            if (! $locked->isFrozen()) {
+                ReviewCheckout::assertCustomerSelectable($locked->store, $locked->customer_id);
+            }
+
             if ($locked->creditMinor() > 0) {
                 ReviewCheckout::assertCreditAllowed($actor, $locked->store, $locked->customer_id);
             }

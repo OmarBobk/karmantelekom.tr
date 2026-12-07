@@ -14,8 +14,8 @@ use Illuminate\Support\Str;
 
 /**
  * Look up the store's counter customers: a complete phone number matches exactly, anything
- * else with a letter searches names. Customers of other stores and older customers without a
- * store are never returned.
+ * else with a letter searches names. Customers of other stores, older customers without a
+ * store, and archived customers are never returned.
  */
 class FindCounterCustomers
 {
@@ -33,7 +33,7 @@ class FindCounterCustomers
         Gate::forUser($actor)->authorize('usePos', $store);
 
         $term = mb_substr(Str::squish($term), 0, 80);
-        $query = Customer::query()->where('store_id', $store->id);
+        $query = Customer::query()->active()->where('store_id', $store->id);
 
         if (preg_match('/\p{L}/u', $term) !== 1) {
             $phone = Customer::normalizePhone($term);
@@ -51,5 +51,26 @@ class FindCounterCustomers
             ->orderBy('id')
             ->limit(self::LIMIT)
             ->get();
+    }
+
+    /**
+     * The archived customer of the store with this complete phone number, if any, so the
+     * counter can explain how to restore it instead of offering to add the number again.
+     */
+    public static function archivedPhoneMatch(Store $store, string $term): ?Customer
+    {
+        $term = mb_substr(Str::squish($term), 0, 80);
+
+        if (preg_match('/\p{L}/u', $term) === 1) {
+            return null;
+        }
+
+        $phone = Customer::normalizePhone($term);
+
+        return $phone === null ? null : Customer::query()
+            ->where('store_id', $store->id)
+            ->where('phone_normalized', $phone)
+            ->whereNotNull('archived_at')
+            ->first();
     }
 }

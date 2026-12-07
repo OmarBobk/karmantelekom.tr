@@ -38,8 +38,8 @@ use Illuminate\Validation\ValidationException;
  * reviewed payload is frozen. Availability is read without locks here and checked again under
  * locks when the sale is finalized.
  *
- * The optional customer is part of the reviewed payload: it must be one of the store's counter
- * customers, choosing another one advances the revision, and it is frozen with the cart.
+ * The optional customer is part of the reviewed payload: it must be one of the store's active
+ * counter customers, choosing another one advances the revision, and it is frozen with the cart.
  *
  * So is the credit amount: the exact part of the total the customer will owe. A positive credit
  * needs a customer and the reviewer's sell_on_credit authority, cannot exceed the total, and
@@ -69,9 +69,7 @@ class ReviewCheckout
             Gate::forUser($actor)->authorize('operate', $existing);
         }
 
-        if ($customerId !== null && ! $store->customers()->whereKey($customerId)->exists()) {
-            throw ValidationException::withMessages(['customer' => __('pos.customer.errors.unavailable')]);
-        }
+        self::assertCustomerSelectable($store, $customerId);
 
         $creditMinor = self::parseCredit($creditAmount);
 
@@ -190,6 +188,30 @@ class ReviewCheckout
     {
         if (! $attempt->isOpen()) {
             throw ValidationException::withMessages(['attempt' => __('pos.errors.attempt_closed', ['status' => $attempt->status->label()])]);
+        }
+    }
+
+    /**
+     * The sale's customer, when it has one, must be an active customer of the store. Checked at
+     * review, again when payment starts, and at completion until payment has started; an
+     * attempt frozen by a started payment completes with the customer it was reviewed for.
+     *
+     * @throws ValidationException
+     */
+    public static function assertCustomerSelectable(Store $store, ?int $customerId): void
+    {
+        if ($customerId === null) {
+            return;
+        }
+
+        $customer = $store->customers()->find($customerId);
+
+        if ($customer === null) {
+            throw ValidationException::withMessages(['customer' => __('pos.customer.errors.unavailable')]);
+        }
+
+        if ($customer->isArchived()) {
+            throw ValidationException::withMessages(['customer' => __('pos.customer.errors.archived_selected', ['name' => $customer->name])]);
         }
     }
 

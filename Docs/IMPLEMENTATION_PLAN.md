@@ -1421,6 +1421,15 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 - **Operator question.** On a paid handed-over repair with a missing direct cost, can I fill only that gap so profit becomes known without changing the payment?
 - **Scope.** `CompleteCustomerRepairCosts` + Complete costs UI on repair detail; missing fields only; No cost shortcut; revision + audit; payment untouched.
 
+### Customer directory (branch `feature/customer-directory`; review, Omar’s acceptance, merge, and application deployment **pending**)
+
+- **Place in plan.** Spec §10.1 customer directory. Independent of debt accounts at `/pos/{store}/customers` (owner-only), which stay unchanged.
+- **Operator question.** How many customers does each branch have, and can I find a customer by name or phone and correct their details? The owner also decides who stays selectable (archive/restore). Out of scope: merging duplicate customers across branches.
+- **Scope.** `/pos/customers` (`pos.customer-directory`, `CustomerDirectory`), POS nav link, `CustomerPolicy`, `UpdateCustomerDetails`, `SetCustomerArchived`, shared contact validation in `SaveCounterCustomer`, archived exclusion in `FindCounterCustomers`, `ReviewCheckout::assertCustomerSelectable` (review, cash intake start, terminal start, unfrozen finalize), and `IntakeCustomerRepair`. Migration `2026_12_07_112935_add_archived_at_to_customers_table` (additive, nullable).
+- **Verification (PHP).** `CustomerDirectoryTest` (employee edit in branch with other-branch and archive denied; owner archive → refused sale/stale finalize/repair/re-add → debt still viewed and collected → restore) — 2 passed. Regression: `PosCustomerTest`, `CustomerPaymentTest`, `CustomerRepairTest`, `PosCheckoutTest`, `PosCounterUiTest`, `PosAccessTest`, `PosCreditSaleTest` — 98 passed. Pint dirty passed.
+- **Browser.** Arabic RTL 1440/1024/390 and English LTR — **pending** (application database not migrated in this run).
+- **Deployment (Omar).** After merge: `php artisan migrate --force` to add `customers.archived_at`. No permission or seeder change.
+
 ---
 
 ## 13. Phase 9 — Production Readiness and Rollout

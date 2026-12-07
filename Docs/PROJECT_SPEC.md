@@ -602,6 +602,14 @@ The system must support customer records and associate them with relevant sales 
 
 Only necessary customer information should be collected and made available to authorized users.
 
+**Customer directory (decided 2026-12-07):**
+
+- POS link **دليل الزبائن** opens `/pos/customers`: the active (or archived) customer count, counts per branch that also filter the list, name or phone search, and an Active/Archived filter. Each row shows name, phone, branch, who registered the customer, and when; missing creator or time reads **unknown**. Arabic RTL and English LTR.
+- Access reuses counter access (`use_pos` + branch assignment). Employees see their assigned branches' customers and may correct the name and phone of active customers. The owner sees all branches and is the only one who archives or restores. Older customers without a branch are shown to the owner only, read-only, labelled **بلا فرع**. Every action re-checks this on the server (`CustomerPolicy`).
+- Editing uses the counter rules: `Customer::normalizePhone` and the existing per-branch unique phone. A number already held by another customer in the same branch (archived included) is refused with that customer's name. Archived customers are read-only until restored.
+- Archiving is reversible (`customers.archived_at`). Archived customers are left out of counter and repair customer search and selection, and checkout review, payment start, completion of a checkout whose payment has not started, and repair intake refuse them on the server, including a stale selection. A checkout whose payment already started completes with its reviewed customer. Adding a customer whose number matches an archived one in the branch explains how to have the owner restore it. Existing invoices, debt collection, and open repairs stay available.
+- Edits, archiving, and restoration are written to the `customers` activity log with actor and time (phones masked in the change record).
+
 ### 10.2 Customer Debt Tracking
 
 The system must support sales in which customers owe all or part of the amount due, subject to approved permissions and business rules.
