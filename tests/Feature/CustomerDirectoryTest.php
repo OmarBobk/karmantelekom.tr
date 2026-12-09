@@ -54,7 +54,15 @@ class CustomerDirectoryTest extends TestCase
 
         $this->actingAs($cashier)->get(route('pos.customer-directory'))
             ->assertOk()
-            ->assertSee(['Ahmet Yılmaz', 'Elif Kaya', __('pos.customer_directory.unknown'), __('pos.nav.customer_directory')])
+            ->assertSee([
+                'Ahmet Yılmaz',
+                'Elif Kaya',
+                __('pos.customer_directory.unknown'),
+                __('pos.nav.customer_directory'),
+                __('pos.nav.counter'),
+                __('pos.nav.sales'),
+                $this->store->code,
+            ])
             ->assertDontSee(['Other Branch Customer', 'Legacy Customer']);
 
         Livewire::actingAs($cashier)->test(CustomerDirectory::class)

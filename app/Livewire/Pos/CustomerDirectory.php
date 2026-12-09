@@ -157,7 +157,33 @@ class CustomerDirectory extends Component
             'totalActive' => $branchTotals->sum('active'),
             'totalArchived' => $branchTotals->sum('archived'),
             ...$this->localeViewData(),
-        ])->layout('layouts.pos', ['title' => __('pos.customer_directory.title')]);
+        ])->layout('layouts.pos', [
+            'title' => __('pos.customer_directory.title'),
+            // Keep Counter/Sales/More for the operator’s last (or first) branch; the list itself stays cross-branch.
+            'posStore' => $this->navStore($stores),
+        ]);
+    }
+
+    /**
+     * Branch used only for the POS header while this page lists every visible branch.
+     *
+     * @param  Collection<int, Store>  $stores
+     */
+    private function navStore(Collection $stores): ?Store
+    {
+        if ($stores->isEmpty()) {
+            return null;
+        }
+
+        $rememberedId = session('pos.last_store_id');
+        if (is_numeric($rememberedId)) {
+            $remembered = $stores->firstWhere('id', (int) $rememberedId);
+            if ($remembered instanceof Store) {
+                return $remembered;
+            }
+        }
+
+        return $stores->first();
     }
 
     /**

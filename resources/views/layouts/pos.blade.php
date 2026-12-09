@@ -2,6 +2,10 @@
     $posLocale = \App\Livewire\Backend\OperationalLocale::resolve();
     $posDirection = \App\Livewire\Backend\OperationalLocale::direction();
     $posStore = $posStore ?? null;
+    // Store-scoped pages keep the branch in session so global POS pages (customer directory) can keep Counter/Sales/More.
+    if ($posStore instanceof \App\Models\Store) {
+        session(['pos.last_store_id' => $posStore->id]);
+    }
     $navBase = 'inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-xl px-3 text-sm font-medium transition-colors';
     // Idle uses ink (not muted) so Arabic labels stay readable on the paper header.
     $navIdle = $navBase.' text-pos-ink/80 hover:bg-white hover:text-pos-ink';
@@ -39,7 +43,9 @@
             $moreLinks[] = ['href' => route('pos.customers', $posStore), 'label' => __('pos.nav.customers'), 'active' => $isActive];
         }
         if ($canViewCustomerDirectory) {
-            $moreLinks[] = ['href' => route('pos.customer-directory'), 'label' => __('pos.nav.customer_directory'), 'active' => false];
+            $isActive = request()->routeIs('pos.customer-directory');
+            $moreActive = $moreActive || $isActive;
+            $moreLinks[] = ['href' => route('pos.customer-directory'), 'label' => __('pos.nav.customer_directory'), 'active' => $isActive];
         }
         if (auth()->user()?->can('manageCashbox', $posStore)) {
             $isActive = request()->routeIs('pos.cashbox');
