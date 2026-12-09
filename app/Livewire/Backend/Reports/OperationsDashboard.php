@@ -107,6 +107,20 @@ class OperationsDashboard extends Component
             ]])->all()
         );
 
+        $rows = $rows
+            ->map(function (array $row) use ($ownerTotalMinor): array {
+                $row['share_percent'] = $ownerTotalMinor > 0
+                    ? round(($row['total_minor'] / $ownerTotalMinor) * 100, 1)
+                    : 0.0;
+
+                return $row;
+            })
+            ->sort(function (array $left, array $right): int {
+                return [$right['total_minor'], $right['count'], $left['store']->code]
+                    <=> [$left['total_minor'], $left['count'], $right['store']->code];
+            })
+            ->values();
+
         $chartPayload = $rangeError === null ? $this->chartPayload($rows, $series, $from, $to) : null;
         // Remount wire:ignore charts when authorized totals change inside the same from/to.
         $chartVersion = $chartPayload === null
@@ -135,6 +149,9 @@ class OperationsDashboard extends Component
             'ownerPreviousTotalMinor' => $ownerPreviousTotalMinor,
             'ownerCountDelta' => $ownerCount - $ownerPreviousCount,
             'ownerTotalDelta' => $ownerTotalMinor - $ownerPreviousTotalMinor,
+            'ownerTotalDeltaPercent' => self::percentChange($ownerTotalMinor, $ownerPreviousTotalMinor),
+            'ownerCountDeltaPercent' => self::percentChange($ownerCount, $ownerPreviousCount),
+            'ownerAverageTicketMinor' => $ownerCount > 0 ? intdiv($ownerTotalMinor, $ownerCount) : null,
             'ownerComposition' => $ownerComposition,
             'series' => $series,
             'chartPayload' => $chartPayload,
@@ -148,6 +165,18 @@ class OperationsDashboard extends Component
         ])->title($this->storeId === null
             ? __('reports.title')
             : $stores->first()->code.' — '.__('reports.title'));
+    }
+
+    /**
+     * Percent change vs the previous equal period. Null means the previous total was zero while the current is not.
+     */
+    private static function percentChange(int $current, int $previous): ?float
+    {
+        if ($previous === 0) {
+            return $current === 0 ? 0.0 : null;
+        }
+
+        return round((($current - $previous) / abs($previous)) * 100, 1);
     }
 
     /**
@@ -236,15 +265,21 @@ class OperationsDashboard extends Component
             }
         }
 
+        $hasTimeData = collect($timeTotals)->contains(fn (float $total): bool => $total > 0.0);
+        $hasBranchData = collect($branchTotals)->contains(fn (float $total): bool => $total > 0.0);
+
         return [
             'locale' => $this->localeViewData()['locale'],
             'direction' => $this->localeViewData()['textDirection'],
             'currency' => 'TRY',
             'recordedLabel' => __('reports.sales.total'),
             'notProfit' => __('reports.sales.chart_not_profit'),
+            'emptyLabel' => __('reports.sales.charts_empty'),
             'granularity' => $series['granularity'] ?? LocalDateRange::GRANULARITY_DAY,
             'granularityLabel' => __('reports.sales.granularity.'.($series['granularity'] ?? LocalDateRange::GRANULARITY_DAY)),
             'singleDay' => $from !== null && $from->equalTo($to),
+            'hasTimeData' => $hasTimeData,
+            'hasBranchData' => $hasBranchData,
             'time' => [
                 'labels' => $timeLabels,
                 'totals' => $timeTotals,
