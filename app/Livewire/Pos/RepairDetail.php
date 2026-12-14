@@ -10,6 +10,7 @@ use App\Actions\Repairs\RecordRepairCardApproval;
 use App\Actions\Repairs\ResolveRepairTerminalPayment;
 use App\Actions\Repairs\SaveCustomerRepairContact;
 use App\Actions\Repairs\SaveCustomerRepairCosts;
+use App\Actions\Repairs\SaveCustomerRepairDetails;
 use App\Actions\Repairs\SaveCustomerRepairEstimate;
 use App\Actions\Repairs\StartRepairCashIntake;
 use App\Actions\Repairs\StartRepairTerminalPayment;
@@ -80,6 +81,20 @@ class RepairDetail extends Component
     public string $contactName = '';
 
     public string $contactPhone = '';
+
+    public bool $editingDetails = false;
+
+    public string $phoneModel = '';
+
+    public string $imei = '';
+
+    public string $reportedFault = '';
+
+    public string $physicalCondition = '';
+
+    public string $accessoriesReceived = '';
+
+    public string $detailsEstimate = '';
 
     public string $estimatedAmount = '';
 
@@ -162,10 +177,81 @@ class RepairDetail extends Component
         $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.contact_saved')]);
     }
 
+    public function editRepairDetails(): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store);
+        $this->resetValidation();
+
+        if (! $this->canCorrectDetails($repair)) {
+            $this->addError('status', __('pos.repairs.errors.closed_details'));
+
+            return;
+        }
+
+        $this->phoneModel = $repair->phone_model;
+        $this->imei = (string) $repair->imei;
+        $this->reportedFault = $repair->reported_fault;
+        $this->physicalCondition = $repair->physical_condition;
+        $this->accessoriesReceived = (string) $repair->accessories_received;
+        $this->detailsEstimate = $repair->estimated_amount === null
+            ? ''
+            : LocalizedMoney::input($repair->estimatedAmountMinor());
+        $this->editingDetails = true;
+    }
+
+    public function cancelRepairDetailsEdit(): void
+    {
+        $this->authorizePage();
+        $this->resetValidation();
+        $this->editingDetails = false;
+        $this->clearDetailsForm();
+    }
+
+    /**
+     * Saves only the device fields and estimate. Pending handover inputs stay as typed, except
+     * an automatically prefilled final fee, which follows a changed estimate.
+     */
+    public function saveRepairDetails(SaveCustomerRepairDetails $save): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store);
+        $previousEstimate = $repair->estimated_amount;
+        $this->resetValidation();
+
+        try {
+            $updated = $save(auth()->user(), $store, $repair, [
+                'phone_model' => $this->phoneModel,
+                'imei' => $this->imei,
+                'reported_fault' => $this->reportedFault,
+                'physical_condition' => $this->physicalCondition,
+                'accessories_received' => $this->accessoriesReceived,
+            ], $this->detailsEstimate, $this->revision);
+        } catch (ValidationException $exception) {
+            if (isset($exception->errors()['revision'])) {
+                $this->syncFrom($repair->fresh());
+                $this->editingDetails = false;
+                $this->clearDetailsForm();
+            }
+
+            throw $exception;
+        }
+
+        $this->revision = $updated->revision;
+        $this->estimatedAmount = $updated->estimated_amount === null
+            ? ''
+            : LocalizedMoney::input($updated->estimatedAmountMinor());
+        $this->refreshFinalFeeAfterEstimateChange($previousEstimate, $updated);
+        $this->editingDetails = false;
+        $this->clearDetailsForm();
+        $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.details_saved')]);
+    }
+
     public function saveEstimate(SaveCustomerRepairEstimate $save): void
     {
         $store = $this->authorizePage();
         $repair = $this->repair($store);
+        $previousEstimate = $repair->estimated_amount;
         $this->resetValidation();
 
         try {
@@ -178,7 +264,7 @@ class RepairDetail extends Component
             throw $exception;
         }
 
-        $this->syncFrom($updated);
+        $this->syncFrom($updated, $previousEstimate);
         $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.estimate_saved')]);
     }
 
@@ -492,6 +578,7 @@ class RepairDetail extends Component
                 && $this->chargeInstructedFor === $repair->terminal_payment_key
                 && $this->displayedPaymentKey === $repair->terminal_payment_key,
             'canResolveTerminal' => auth()->user()->can('manageCashbox', $store),
+            'canEditRepairDetails' => $this->canCorrectDetails($repair),
             'terminals' => $store->cardTerminals()->active()->orderBy('label')->get(['id', 'label']),
             'previewProfitMinor' => $repair->directProfitMinor($feeMinor ?? $repair->payment?->amountMinor()),
             ...$this->localeViewData(),
@@ -525,7 +612,7 @@ class RepairDetail extends Component
         ])]);
     }
 
-    private function syncFrom(CustomerRepair $repair): void
+    private function syncFrom(CustomerRepair $repair, ?string $previousEstimate = null): void
     {
         $this->revision = $repair->revision;
         $this->estimatedAmount = $repair->estimated_amount === null
@@ -566,8 +653,8 @@ class RepairDetail extends Component
         } elseif ($repair->hasStartedTerminalPayment() && $repair->terminalPaymentAmountMinor() !== null) {
             $this->finalFee = LocalizedMoney::input((int) $repair->terminalPaymentAmountMinor());
             $this->method = CustomerRepairPaymentMethod::CARD->value;
-        } elseif ($this->finalFee === '' && $repair->estimated_amount !== null) {
-            $this->finalFee = LocalizedMoney::input($repair->estimatedAmountMinor());
+        } else {
+            $this->refreshFinalFeeAfterEstimateChange($previousEstimate, $repair);
         }
 
         if ($repair->terminal_payment_terminal_id !== null) {
@@ -597,6 +684,58 @@ class RepairDetail extends Component
     private static function pendingIntakeId(CustomerRepair $repair): ?int
     {
         return CashIntake::query()->where('pending_source', CashIntake::repairSource($repair))->value('id');
+    }
+
+    /**
+     * Refresh a fee that was filled from the previous estimate. A typed fee, and any amount
+     * already bound to a pending or recorded payment, stay as they are.
+     */
+    private function refreshFinalFeeAfterEstimateChange(?string $previousEstimate, CustomerRepair $repair): void
+    {
+        if ($this->finalFeeIsBoundToPayment($repair)) {
+            return;
+        }
+
+        $previousInput = $previousEstimate === null ? '' : LocalizedMoney::input(Money::fromDecimal($previousEstimate));
+        $nextInput = $repair->estimated_amount === null ? '' : LocalizedMoney::input($repair->estimatedAmountMinor());
+
+        if ($this->finalFee === '' && $nextInput !== '') {
+            $this->finalFee = $nextInput;
+
+            return;
+        }
+
+        if ($previousInput !== '' && $this->finalFee === $previousInput) {
+            $this->finalFee = $nextInput;
+        }
+    }
+
+    private function finalFeeIsBoundToPayment(CustomerRepair $repair): bool
+    {
+        if ($repair->payment !== null || self::pendingIntakeId($repair) !== null) {
+            return true;
+        }
+
+        $approval = $repair->relationLoaded('cardApproval')
+            ? $repair->cardApproval
+            : $repair->cardApproval()->first();
+
+        return $approval !== null || $repair->hasStartedTerminalPayment();
+    }
+
+    private function canCorrectDetails(CustomerRepair $repair): bool
+    {
+        return $repair->isOpen() || (bool) auth()->user()?->hasRole('admin');
+    }
+
+    private function clearDetailsForm(): void
+    {
+        $this->phoneModel = '';
+        $this->imei = '';
+        $this->reportedFault = '';
+        $this->physicalCondition = '';
+        $this->accessoriesReceived = '';
+        $this->detailsEstimate = '';
     }
 
     private function repair(Store $store): CustomerRepair

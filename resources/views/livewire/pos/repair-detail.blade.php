@@ -251,26 +251,77 @@
                     </form>
                 @endif
             </div>
-            <div>
-                <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.phone_model') }}</dt>
-                <dd class="font-medium text-gray-900">{{ $repair->phone_model }}</dd>
-            </div>
-            <div>
-                <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.imei') }}</dt>
-                <dd dir="ltr" class="font-mono text-gray-900">{{ $repair->imei ?: '—' }}</dd>
-            </div>
-            <div>
-                <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.reported_fault') }}</dt>
-                <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->reported_fault }}</dd>
-            </div>
-            <div>
-                <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.physical_condition') }}</dt>
-                <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->physical_condition }}</dd>
-            </div>
-            <div>
-                <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.accessories') }}</dt>
-                <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->accessories_received ?: '—' }}</dd>
-            </div>
+            @if ($canEditRepairDetails && $editingDetails)
+                <form wire:submit="saveRepairDetails" class="space-y-3 rounded-lg bg-gray-50 p-3 ring-1 ring-gray-200">
+                    <div>
+                        <label for="repair-details-model" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.phone_model') }}</label>
+                        <input id="repair-details-model" type="text" dir="auto" autocomplete="off" maxlength="{{ \App\Models\CustomerRepair::MAX_MODEL_LENGTH }}" wire:model="phoneModel" class="{{ $inputClass }} mt-1">
+                        @error('phone_model') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="repair-details-imei" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.imei') }}</label>
+                        <p id="repair-details-imei-help" class="text-xs text-gray-600">{{ __('pos.repairs.imei_help') }}</p>
+                        <input id="repair-details-imei" type="text" dir="ltr" autocomplete="off" inputmode="numeric" maxlength="{{ \App\Models\CustomerRepair::MAX_IMEI_LENGTH }}" wire:model="imei" aria-describedby="repair-details-imei-help" class="{{ $inputClass }} mt-1 font-mono">
+                        @error('imei') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="repair-details-fault" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.reported_fault') }}</label>
+                        <textarea id="repair-details-fault" dir="auto" rows="3" maxlength="{{ \App\Models\CustomerRepair::MAX_FAULT_LENGTH }}" wire:model="reportedFault" class="{{ $inputClass }} mt-1"></textarea>
+                        @error('reported_fault') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="repair-details-condition" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.physical_condition') }}</label>
+                        <textarea id="repair-details-condition" dir="auto" rows="2" maxlength="{{ \App\Models\CustomerRepair::MAX_CONDITION_LENGTH }}" wire:model="physicalCondition" class="{{ $inputClass }} mt-1"></textarea>
+                        @error('physical_condition') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <div>
+                        <label for="repair-details-accessories" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.accessories') }}</label>
+                        <p id="repair-details-accessories-help" class="text-xs text-gray-600">{{ __('pos.repairs.accessories_help') }}</p>
+                        <textarea id="repair-details-accessories" dir="auto" rows="2" maxlength="{{ \App\Models\CustomerRepair::MAX_ACCESSORIES_LENGTH }}" wire:model="accessoriesReceived" aria-describedby="repair-details-accessories-help" class="{{ $inputClass }} mt-1"></textarea>
+                        @error('accessories_received') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                    </div>
+                    <x-operations.money-input
+                        id="repair-details-estimate"
+                        wire:model="detailsEstimate"
+                        :label="__('pos.repairs.fields.estimate')"
+                        error="estimated_amount"
+                        :placeholder="LocalizedMoney::EXAMPLE"
+                    />
+                    <div class="flex flex-wrap gap-2">
+                        <button type="submit" wire:loading.attr="disabled" wire:target="saveRepairDetails" class="{{ $primaryButton }}">{{ __('pos.repairs.save_details') }}</button>
+                        <button type="button" wire:click="cancelRepairDetailsEdit" wire:loading.attr="disabled" wire:target="saveRepairDetails" class="{{ $secondaryButton }}">{{ __('pos.repairs.cancel_details') }}</button>
+                    </div>
+                </form>
+            @else
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <dt class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.device') }}</dt>
+                    @if ($canEditRepairDetails)
+                        <button type="button" wire:click="editRepairDetails" wire:loading.attr="disabled" wire:target="editRepairDetails" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                            {{ __('pos.repairs.edit_details') }}
+                        </button>
+                    @endif
+                </div>
+                <div>
+                    <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.phone_model') }}</dt>
+                    <dd class="font-medium text-gray-900">{{ $repair->phone_model }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.imei') }}</dt>
+                    <dd dir="ltr" class="font-mono text-gray-900">{{ $repair->imei ?: '—' }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.reported_fault') }}</dt>
+                    <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->reported_fault }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.physical_condition') }}</dt>
+                    <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->physical_condition }}</dd>
+                </div>
+                <div>
+                    <dt class="text-sm text-gray-600">{{ __('pos.repairs.fields.accessories') }}</dt>
+                    <dd class="whitespace-pre-wrap text-gray-900">{{ $repair->accessories_received ?: '—' }}</dd>
+                </div>
+            @endif
         </dl>
 
         <div class="space-y-4">

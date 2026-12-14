@@ -33,19 +33,7 @@ class SaveCustomerRepairEstimate
             throw new AuthorizationException;
         }
 
-        $canonical = trim($amount);
-
-        if ($canonical !== '') {
-            try {
-                $minor = LocalizedMoney::parse($amount, Money::MAX_TOTAL_AMOUNT, allowZero: true);
-            } catch (InvalidAmountException) {
-                throw ValidationException::withMessages(['estimated_amount' => __('pos.repairs.errors.estimate_invalid')]);
-            }
-
-            $canonical = Money::toDecimal($minor);
-        } else {
-            $canonical = null;
-        }
+        $canonical = self::canonicalAmount($amount);
 
         return DB::transaction(function () use ($repair, $canonical, $expectedRevision): CustomerRepair {
             $locked = CustomerRepair::query()->whereKey($repair->id)->lockForUpdate()->firstOrFail();
@@ -64,5 +52,27 @@ class SaveCustomerRepairEstimate
 
             return $locked->fresh();
         });
+    }
+
+    /**
+     * Optional TRY estimate: blank stays null; otherwise the same localized parse as the estimate form.
+     *
+     * @throws ValidationException
+     */
+    public static function canonicalAmount(string $amount): ?string
+    {
+        $canonical = trim($amount);
+
+        if ($canonical === '') {
+            return null;
+        }
+
+        try {
+            $minor = LocalizedMoney::parse($amount, Money::MAX_TOTAL_AMOUNT, allowZero: true);
+        } catch (InvalidAmountException) {
+            throw ValidationException::withMessages(['estimated_amount' => __('pos.repairs.errors.estimate_invalid')]);
+        }
+
+        return Money::toDecimal($minor);
     }
 }
