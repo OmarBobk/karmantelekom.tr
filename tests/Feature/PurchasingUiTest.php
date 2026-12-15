@@ -386,6 +386,26 @@ class PurchasingUiTest extends TestCase
             ->assertSee(['Outstanding', 'Receive goods', 'Record payment']);
     }
 
+    #[Test]
+    public function receive_page_shows_workload_summary_sku_and_confirm_bar(): void
+    {
+        $this->useEnglishLocale();
+
+        $purchase = $this->postedPurchase($this->owner, $this->storeOne, $this->supplier, [
+            [$this->cable, 10, '12.50'],
+            [$this->usedPhone, 2, '8000'],
+        ]);
+
+        Livewire::actingAs($this->owner)
+            ->test(ReceivePurchaseForm::class, ['purchase' => $purchase])
+            ->assertOk()
+            ->assertSee('data-testid="receipt-summary"', false)
+            ->assertSee('data-testid="receipt-confirm-bar"', false)
+            ->assertSee(['2 product types', '12 pieces', '2 need identifiers', '10 quantity stock'])
+            ->assertSee(['CBL-100', 'Ordered', 'Confirm full receipt'])
+            ->assertSeeHtml('x-init="$nextTick(() => $root.querySelector(\'[data-scan]\')?.focus())"');
+    }
+
     private function countListQueries(): int
     {
         $this->actingAs($this->owner);

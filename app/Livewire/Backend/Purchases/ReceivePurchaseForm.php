@@ -89,8 +89,30 @@ class ReceivePurchaseForm extends Component
             'purchase' => $purchase,
             'canReceive' => $purchase->isPosted() && ! $purchase->isReceived(),
             'conditionsByLine' => $purchase->lines->mapWithKeys(fn (PurchaseLine $line) => [$line->id => UnitCondition::allowedFor($line->tracking_mode)]),
+            'receiptSummary' => $this->receiptSummary($purchase),
             ...$this->localeViewData(),
         ])->title(__('purchases.receipt.page_title'));
+    }
+
+    /**
+     * Invoice workload for the receive screen: types, pieces, and how much needs identifiers.
+     *
+     * @return array{types: int, pieces: int, need_ids: int, quantity_stock: int}
+     */
+    private function receiptSummary(Purchase $purchase): array
+    {
+        $types = $purchase->lines->count();
+        $pieces = (int) $purchase->lines->sum('quantity');
+        $needIds = (int) $purchase->lines
+            ->filter(fn (PurchaseLine $line) => $line->tracking_mode->tracksIndividualItems())
+            ->sum('quantity');
+
+        return [
+            'types' => $types,
+            'pieces' => $pieces,
+            'need_ids' => $needIds,
+            'quantity_stock' => $pieces - $needIds,
+        ];
     }
 
     private function purchase(): Purchase
