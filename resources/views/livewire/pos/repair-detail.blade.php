@@ -442,20 +442,82 @@
 
             @if ($repair->payment)
                 <div class="rounded-xl bg-white p-4 shadow-sm ring-1 ring-gray-200">
-                    <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.payment') }}</h2>
-                    <dl class="mt-3 space-y-2 text-sm text-gray-800">
-                        <div class="flex justify-between gap-3">
-                            <dt>{{ __('pos.repairs.fields.final_fee') }}</dt>
-                            <dd dir="ltr" class="font-semibold tabular-nums">{{ LocalizedMoney::format($repair->payment->amountMinor()) }} TRY</dd>
-                        </div>
-                        <div class="flex justify-between gap-3">
-                            <dt>{{ __('pos.repairs.fields.method') }}</dt>
-                            <dd>{{ $repair->payment->method->label() }}</dd>
-                        </div>
-                        <div>
-                            <dt class="text-gray-600">{{ __('pos.repairs.closed_by', ['name' => $repair->payment->receiver?->name, 'time' => Sale::displayTime($repair->payment->received_at)]) }}</dt>
-                        </div>
-                    </dl>
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <h2 class="text-sm font-semibold text-gray-900">{{ __('pos.repairs.payment') }}</h2>
+                        @if ($canCorrectSettlement && ! $editingSettlement)
+                            <button type="button" wire:click="editSettlement" wire:loading.attr="disabled" wire:target="editSettlement" class="inline-flex min-h-11 items-center rounded-lg px-3 text-sm font-semibold text-blue-700 hover:bg-blue-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500">
+                                {{ __('pos.repairs.correct_settlement') }}
+                            </button>
+                        @endif
+                    </div>
+                    @if ($canCorrectSettlement && $editingSettlement)
+                        <form wire:submit="saveSettlement" class="mt-3 space-y-3 rounded-lg bg-gray-50 p-3 ring-1 ring-gray-200">
+                            <p class="text-xs text-gray-600">{{ __('pos.repairs.correct_settlement_help') }}</p>
+                            <x-operations.money-input
+                                id="repair-settlement-parts"
+                                wire:model.live="settlementPartsCost"
+                                :label="__('pos.repairs.fields.parts_cost')"
+                                error="parts_cost"
+                                :placeholder="LocalizedMoney::EXAMPLE"
+                            />
+                            <x-operations.money-input
+                                id="repair-settlement-technician"
+                                wire:model.live="settlementTechnicianCost"
+                                :label="__('pos.repairs.fields.technician_cost')"
+                                error="technician_cost"
+                                :placeholder="LocalizedMoney::EXAMPLE"
+                            />
+                            <x-operations.money-input
+                                id="repair-settlement-received"
+                                wire:model.live="receivedAmount"
+                                :label="__('pos.repairs.fields.received_amount')"
+                                error="received_amount"
+                                :placeholder="LocalizedMoney::EXAMPLE"
+                            />
+                            <div>
+                                <label for="repair-settlement-reason" class="block text-sm font-medium text-gray-800">{{ __('pos.repairs.fields.correction_reason') }}</label>
+                                <textarea id="repair-settlement-reason" dir="auto" rows="2" maxlength="500" wire:model="correctionReason" class="{{ $inputClass }} mt-1"></textarea>
+                                @error('correction_reason') <p class="mt-1 text-sm text-red-700" role="alert">{{ $message }}</p> @enderror
+                            </div>
+                            <p class="text-sm text-gray-800">
+                                {{ __('pos.repairs.profit') }}:
+                                @if ($settlementPreviewProfitMinor === null)
+                                    <span class="font-medium text-amber-900">{{ __('pos.repairs.profit_unknown') }}</span>
+                                @else
+                                    <span dir="ltr" class="font-semibold tabular-nums text-gray-900">{{ LocalizedMoney::format($settlementPreviewProfitMinor) }} TRY</span>
+                                @endif
+                            </p>
+                            <div class="flex flex-wrap gap-2">
+                                <button type="submit" wire:loading.attr="disabled" wire:target="saveSettlement" class="{{ $primaryButton }}">{{ __('pos.repairs.save_settlement') }}</button>
+                                <button type="button" wire:click="cancelSettlementEdit" wire:loading.attr="disabled" wire:target="saveSettlement" class="{{ $secondaryButton }}">{{ __('pos.repairs.cancel_settlement') }}</button>
+                            </div>
+                        </form>
+                    @else
+                        <dl class="mt-3 space-y-2 text-sm text-gray-800">
+                            <div class="flex justify-between gap-3">
+                                <dt>{{ __('pos.repairs.fields.final_fee') }}</dt>
+                                <dd dir="ltr" class="font-semibold tabular-nums">{{ LocalizedMoney::format($repair->payment->effectiveAmountMinor()) }} TRY</dd>
+                            </div>
+                            @if ($repair->payment->latestSettlementCorrection && $repair->payment->latestSettlementCorrection->amountChanged())
+                                <div class="flex justify-between gap-3 text-xs text-gray-600">
+                                    <dt>{{ __('pos.repairs.original_fee') }}</dt>
+                                    <dd dir="ltr" class="tabular-nums">{{ LocalizedMoney::format($repair->payment->amountMinor()) }} TRY</dd>
+                                </div>
+                            @endif
+                            <div class="flex justify-between gap-3">
+                                <dt>{{ __('pos.repairs.fields.method') }}</dt>
+                                <dd>{{ $repair->payment->method->label() }}</dd>
+                            </div>
+                            <div>
+                                <dt class="text-gray-600">{{ __('pos.repairs.closed_by', ['name' => $repair->payment->receiver?->name, 'time' => Sale::displayTime($repair->payment->received_at)]) }}</dt>
+                            </div>
+                            @if ($repair->payment->latestSettlementCorrection)
+                                <div>
+                                    <dt class="text-gray-600">{{ __('pos.repairs.settlement_corrected_by', ['name' => $repair->payment->latestSettlementCorrection->adjuster?->name, 'time' => Sale::displayTime($repair->payment->latestSettlementCorrection->adjusted_at)]) }}</dt>
+                                </div>
+                            @endif
+                        </dl>
+                    @endif
                 </div>
             @endif
 

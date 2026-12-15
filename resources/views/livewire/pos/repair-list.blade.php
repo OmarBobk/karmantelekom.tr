@@ -90,7 +90,7 @@
             <ul class="divide-y divide-pos-navy-line">
                 @foreach ($repairs as $repair)
                     @php
-                        $feeMinor = $repair->payment?->amountMinor();
+                        $feeMinor = $repair->payment?->effectiveAmountMinor();
                     @endphp
                     <li wire:key="repair-{{ $repair->id }}">
                         <a href="{{ route('pos.repairs.show', [$store, $repair]) }}" class="group grid gap-x-6 gap-y-2 px-5 py-4 transition hover:bg-pos-navy-mid focus-visible:bg-pos-navy-mid focus-visible:outline-none sm:grid-cols-12 sm:items-center">

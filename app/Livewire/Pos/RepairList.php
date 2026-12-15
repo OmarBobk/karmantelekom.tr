@@ -81,7 +81,7 @@ class RepairList extends Component
 
         $query = CustomerRepair::query()
             ->with(['customer:id,name,phone,phone_normalized'])
-            ->when(! $open, fn (Builder $builder) => $builder->with(['payment']))
+            ->when(! $open, fn (Builder $builder) => $builder->with(['payment.latestSettlementCorrection']))
             ->where('store_id', $store->id)
             ->whereIn('status', $open ? $openStatuses : $closedStatuses);
 

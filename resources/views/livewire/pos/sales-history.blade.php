@@ -124,7 +124,7 @@
                                     <bdi dir="ltr" class="font-mono text-pos-muted">{{ $repairPayment->repair->customer->maskedPhone() }}</bdi>
                                 </span>
                             @endif
-                            <span dir="ltr" class="ms-auto font-semibold tabular-nums text-pos-ink">{{ LocalizedMoney::format($repairPayment->amountMinor()) }} TRY</span>
+                            <span dir="ltr" class="ms-auto font-semibold tabular-nums text-pos-ink">{{ LocalizedMoney::format($repairPayment->effectiveAmountMinor()) }} TRY</span>
                         </a>
                     </li>
                 @endforeach

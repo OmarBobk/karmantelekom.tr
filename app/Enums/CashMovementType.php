@@ -9,6 +9,8 @@ enum CashMovementType: string
     case SALE_CASH = 'sale_cash';
     case CUSTOMER_PAYMENT_CASH = 'customer_payment_cash';
     case REPAIR_CASH = 'repair_cash';
+    case REPAIR_CASH_CORRECTION_IN = 'repair_cash_correction_in';
+    case REPAIR_CASH_CORRECTION_OUT = 'repair_cash_correction_out';
     case EXPENSE_CASH = 'expense_cash';
     case SUPPLIER_PAYMENT_CASH = 'supplier_payment_cash';
     case CASH_DEPOSIT = 'cash_deposit';
@@ -22,7 +24,7 @@ enum CashMovementType: string
     public function direction(): CashMovementDirection
     {
         return match ($this) {
-            self::EXPENSE_CASH, self::SUPPLIER_PAYMENT_CASH, self::CASH_WITHDRAWAL => CashMovementDirection::OUT,
+            self::EXPENSE_CASH, self::SUPPLIER_PAYMENT_CASH, self::CASH_WITHDRAWAL, self::REPAIR_CASH_CORRECTION_OUT => CashMovementDirection::OUT,
             default => CashMovementDirection::IN,
         };
     }

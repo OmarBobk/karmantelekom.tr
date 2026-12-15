@@ -1422,6 +1422,14 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 - **Scope.** `Edit repair details` on repair detail; open jobs for authorized branch staff; closed jobs for the owner; shared intake validation and estimate parse; revision + audit of old/new values; refresh an automatically prefilled final fee when the estimate changes, while keeping a manual fee and any amount bound to a pending or recorded payment.
 - **Verification.** `CustomerRepairDetailsTest` (owner closed-repair correction; estimate/fee synchronization). Browser Arabic RTL / English LTR — **pending**.
 
+### Customer repairs: correct costs and collection (branch `feature/repair-data-correction`)
+
+- **Place in plan.** Spec §9.8 owner-only settlement correction; narrow cashbox exception noted in §18.2.
+- **Operator question.** On a paid handed-over repair, can the owner correct mistyped parts/technician costs and the amount actually received, with profit, sales history, and the original cashbox session staying consistent?
+- **Scope.** `Correct costs and collection` on repair detail (owner only); append-only `customer_repair_settlement_corrections`; immutable original payment; cash correction movements on the original session dated as the original payment; closed-session snapshot preserved with corrected expected/difference display; card approval preserved; sales history and repair list use the effective fee.
+- **Deployment (Omar).** Apply `2026_12_15_111534_add_customer_repair_settlement_corrections` (forward; widens `cash_movements` CHECK).
+- **Verification.** `CustomerRepairSettlementCorrectionTest` (cost correction; cash correction on a closed session; card correction). Browser Arabic RTL / English LTR — **pending**.
+
 ### Customer repairs: complete missing costs after handover (branch `feature/complete-repair-costs`)
 
 - **Place in plan.** Spec §9.8 narrow exception after batch 2.

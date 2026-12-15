@@ -5,6 +5,10 @@
 @elseif ($movement->customerPayment)
     <bdi dir="ltr" class="font-mono">{{ $movement->customerPayment->receipt_number }}</bdi>
     <span class="text-gray-700">{{ $movement->customerPayment->customer?->name }}</span>
+@elseif ($movement->repairPayment?->repair)
+    <a href="{{ route('pos.repairs.show', [$store, $movement->repairPayment->repair]) }}" dir="ltr" class="font-mono font-semibold text-blue-700 underline">{{ $movement->repairPayment->repair->reference }}</a>
+@elseif ($movement->repairSettlementCorrection?->repair)
+    <a href="{{ route('pos.repairs.show', [$store, $movement->repairSettlementCorrection->repair]) }}" dir="ltr" class="font-mono font-semibold text-blue-700 underline">{{ $movement->repairSettlementCorrection->repair->reference }}</a>
 @elseif ($movement->expense)
     <span class="text-gray-700">{{ $movement->expense->category->label() }} · <span dir="auto">{{ $movement->expense->description }}</span></span>
 @elseif ($movement->supplierPayment)

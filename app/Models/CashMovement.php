@@ -30,6 +30,7 @@ use LogicException;
  * @property int|null $sale_payment_id
  * @property int|null $customer_payment_id
  * @property int|null $customer_repair_payment_id
+ * @property int|null $customer_repair_settlement_correction_id
  * @property int|null $cash_payout_id
  * @property int|null $expense_id
  * @property int|null $supplier_cash_payout_id
@@ -46,6 +47,8 @@ class CashMovement extends Model
     public const DISPLAY_RELATIONS = [
         'recorder:id,name', 'transfer:id,kind,reason', 'salePayment.sale:id,number', 'customerPayment:id,receipt_number,customer_id',
         'customerPayment.customer:id,name', 'repairPayment:id,customer_repair_id,amount', 'repairPayment.repair:id,reference',
+        'repairSettlementCorrection:id,customer_repair_id,customer_repair_payment_id,new_amount',
+        'repairSettlementCorrection.repair:id,reference',
         'expense:id,category,description', 'supplierPayment:id,reference,operational_supplier_id',
         'supplierPayment.supplier:id,name',
     ];
@@ -55,8 +58,8 @@ class CashMovement extends Model
      */
     protected $fillable = [
         'store_id', 'cashbox_session_id', 'type', 'direction', 'amount', 'cash_intake_id', 'sale_payment_id',
-        'customer_payment_id', 'customer_repair_payment_id', 'cash_payout_id', 'expense_id', 'supplier_cash_payout_id',
-        'supplier_payment_id', 'cashbox_transfer_id', 'user_id', 'occurred_at',
+        'customer_payment_id', 'customer_repair_payment_id', 'customer_repair_settlement_correction_id', 'cash_payout_id',
+        'expense_id', 'supplier_cash_payout_id', 'supplier_payment_id', 'cashbox_transfer_id', 'user_id', 'occurred_at',
     ];
 
     protected static function booted(): void
@@ -157,5 +160,13 @@ class CashMovement extends Model
     public function repairPayment(): BelongsTo
     {
         return $this->belongsTo(CustomerRepairPayment::class, 'customer_repair_payment_id');
+    }
+
+    /**
+     * @return BelongsTo<CustomerRepairSettlementCorrection, $this>
+     */
+    public function repairSettlementCorrection(): BelongsTo
+    {
+        return $this->belongsTo(CustomerRepairSettlementCorrection::class, 'customer_repair_settlement_correction_id');
     }
 }
