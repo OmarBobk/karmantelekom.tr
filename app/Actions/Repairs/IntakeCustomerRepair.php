@@ -12,13 +12,11 @@ use App\Models\CustomerRepairNumberSequence;
 use App\Models\Store;
 use App\Models\User;
 use App\Services\Idempotency;
-use App\Services\Purchasing\Money;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
@@ -49,37 +47,16 @@ class IntakeCustomerRepair
 
         $validated = Validator::make($input, [
             'customer_id' => ['required', 'integer'],
-            'phone_model' => ['required', 'string', 'max:'.CustomerRepair::MAX_MODEL_LENGTH],
-            'imei' => ['nullable', 'string', 'max:'.CustomerRepair::MAX_IMEI_LENGTH],
-            'reported_fault' => ['required', 'string', 'max:'.CustomerRepair::MAX_FAULT_LENGTH],
-            'physical_condition' => ['required', 'string', 'max:'.CustomerRepair::MAX_CONDITION_LENGTH],
-            'accessories_received' => ['nullable', 'string', 'max:'.CustomerRepair::MAX_ACCESSORIES_LENGTH],
         ], [], [
             'customer_id' => __('pos.repairs.fields.customer'),
-            'phone_model' => __('pos.repairs.fields.phone_model'),
-            'imei' => __('pos.repairs.fields.imei'),
-            'reported_fault' => __('pos.repairs.fields.reported_fault'),
-            'physical_condition' => __('pos.repairs.fields.physical_condition'),
-            'accessories_received' => __('pos.repairs.fields.accessories'),
         ])->validate();
 
-        $phoneModel = Str::squish($validated['phone_model']);
-        $fault = Str::squish($validated['reported_fault']);
-        $condition = Str::squish($validated['physical_condition']);
-        $accessories = Str::squish((string) ($validated['accessories_received'] ?? ''));
-        $imei = $this->normalizeOptionalImei((string) ($validated['imei'] ?? ''));
-
-        if ($phoneModel === '') {
-            throw ValidationException::withMessages(['phone_model' => __('pos.repairs.errors.phone_model_required')]);
-        }
-
-        if ($fault === '') {
-            throw ValidationException::withMessages(['reported_fault' => __('pos.repairs.errors.fault_required')]);
-        }
-
-        if ($condition === '') {
-            throw ValidationException::withMessages(['physical_condition' => __('pos.repairs.errors.condition_required')]);
-        }
+        $fields = CustomerRepairDeviceFields::validate($input);
+        $phoneModel = $fields['phone_model'];
+        $imei = $fields['imei'];
+        $fault = $fields['reported_fault'];
+        $condition = $fields['physical_condition'];
+        $accessories = $fields['accessories_received'];
 
         $customerId = (int) $validated['customer_id'];
         $payload = [
@@ -90,7 +67,7 @@ class IntakeCustomerRepair
             'imei' => $imei,
             'reported_fault' => $fault,
             'physical_condition' => $condition,
-            'accessories_received' => $accessories === '' ? null : $accessories,
+            'accessories_received' => $accessories,
         ];
         $fingerprint = Idempotency::fingerprint($payload);
 
@@ -135,7 +112,7 @@ class IntakeCustomerRepair
                     'imei' => $imei,
                     'reported_fault' => $fault,
                     'physical_condition' => $condition,
-                    'accessories_received' => $accessories === '' ? null : $accessories,
+                    'accessories_received' => $accessories,
                     'status' => CustomerRepairStatus::RECEIVED,
                     'estimated_amount' => null,
                     'revision' => 0,
@@ -154,16 +131,6 @@ class IntakeCustomerRepair
 
             return $this->replay($existing, $actor, $fingerprint);
         }
-    }
-
-    /**
-     * Keep leading zeros; map Arabic/Persian digits to Latin. Blank becomes null.
-     */
-    private function normalizeOptionalImei(string $imei): ?string
-    {
-        $imei = Str::squish(Money::latinDigits($imei));
-
-        return $imei === '' ? null : $imei;
     }
 
     /**

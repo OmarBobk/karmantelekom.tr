@@ -571,7 +571,7 @@ Customer-owned phones left at a branch for repair are a **separate** operational
 
 - Branch screens under `/pos/{store}/repairs`: open/closed list with server pagination and search (reference, customer name or phone, model, IMEI), intake, detail, and an 80 mm intake ticket.
 - Intake records: branch customer (existing counter search/create), phone model, reported fault, physical condition; optional IMEI (leading zeros preserved) and accessories. One save issues a stable per-branch reference (`KT01-CR-000001`). Retry with the same request key returns the same job.
-- Status flow: Received → In progress → Ready. Any open job may Close as Returned unrepaired. Closed jobs are read-only. Forms carry a revision; stale updates are refused.
+- Status flow: Received → In progress → Ready. Any open job may Close as Returned unrepaired. Closed jobs are read-only except the owner’s repair-detail correction below. Forms carry a revision; stale updates are refused.
 - Optional TRY estimate on open jobs (localized money input).
 - Access: `manage_customer_repairs` plus existing POS access (`use_pos` and branch assignment). The owner holds the permission through the admin role; employees need a direct grant. Every route and action re-checks branch and customer scope, including print.
 - Spare-parts inventory consumption stays out of scope.
@@ -590,7 +590,13 @@ Customer-owned phones left at a branch for repair are a **separate** operational
 
 **Edit customer details (decided 2026-12-06):**
 
-- While a repair is **open** (Received, In progress, or Ready for handover), authorized staff in the assigned branch may use **Edit customer details** beside the customer name to correct the name, the phone, or both. A blank field keeps its current value. The phone uses the same validation and normalization as counter customers. The corrected values are stored **on that repair only**: the linked customer and the customer's other repairs are unchanged. The detail page, repair list and search, and the reprinted intake slip show the repair's own values and fall back to the linked customer per field when none were saved (all existing repairs). Under the repair row lock the action checks the revision, writes the values and the revision bump, and records an audit entry for the actor with the old and new name and masked phones. Pending handover inputs on the page are left as typed. Closed repairs cannot be edited.
+- While a repair is **open** (Received, In progress, or Ready for handover), authorized staff in the assigned branch may use **Edit customer details** beside the customer name to correct the name, the phone, or both. A blank field keeps its current value. The phone uses the same validation and normalization as counter customers. The corrected values are stored **on that repair only**: the linked customer and the customer's other repairs are unchanged. The detail page, repair list and search, and the reprinted intake slip show the repair's own values and fall back to the linked customer per field when none were saved (all existing repairs). Under the repair row lock the action checks the revision, writes the values and the revision bump, and records an audit entry for the actor with the old and new name and masked phones. Pending handover inputs on the page are left as typed. Closed repairs cannot have their customer details edited.
+
+**Edit repair details (decided 2026-12-14):**
+
+- The repair detail page shows **Edit repair details**. Authorized branch staff may use it on an **open** repair to correct phone model, IMEI, reported fault, physical condition, accessories, and the optional TRY estimate. The owner may also correct those fields on a **closed** repair. Employees cannot edit a closed repair.
+- The form is prefilled with the current values. Field and money checks reuse the intake and estimate rules, including IMEI leading zeros. Under the repair row lock the action re-checks `manage_customer_repairs` and branch scope, refuses a stale revision, writes only those fields plus the revision bump, and records an audit entry for the actor, timestamp, and each old/new value. Status, customer, payment, and recorded costs stay unchanged.
+- When the estimate changes, a final fee that was automatically prefilled from the previous estimate is refreshed to the new estimate. A manually entered fee is kept. An amount already bound to a pending cash intake, a started or approved card charge, or a recorded payment is kept.
 
 ---
 

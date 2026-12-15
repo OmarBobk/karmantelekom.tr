@@ -1415,6 +1415,13 @@ Inventory purchases, device costs, operating expenses, refunds, and payments mus
 - **Deployment (Omar).** After merge: apply `2026_12_04_195247_add_customer_repair_payments_and_costs` on the application database (forward; widens cash intake/movement CHECKs). No seeder change required beyond batch 1 permission grants.
 - **Omar try URL.** `http://sub.dev.store/pos/1/repairs` → open a ready job → تحصيل وتسليم.
 
+### Customer repairs: edit repair details (branch `feature/repair-data-correction`)
+
+- **Place in plan.** Spec §9.8. Correction of device fields and estimate on the existing repair detail page.
+- **Operator question.** Can I fix a wrong model, IMEI, fault, condition, accessories, or estimate on this repair without rewriting the job, payment, or costs?
+- **Scope.** `Edit repair details` on repair detail; open jobs for authorized branch staff; closed jobs for the owner; shared intake validation and estimate parse; revision + audit of old/new values; refresh an automatically prefilled final fee when the estimate changes, while keeping a manual fee and any amount bound to a pending or recorded payment.
+- **Verification.** `CustomerRepairDetailsTest` (owner closed-repair correction; estimate/fee synchronization). Browser Arabic RTL / English LTR — **pending**.
+
 ### Customer repairs: complete missing costs after handover (branch `feature/complete-repair-costs`)
 
 - **Place in plan.** Spec §9.8 narrow exception after batch 2.
