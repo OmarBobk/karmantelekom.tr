@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\CatalogIdentifierType;
+use App\Enums\IdentifierType;
 use App\Enums\PurchaseStatus;
 use App\Enums\TrackingMode;
 use App\Services\Purchasing\Money;
@@ -112,6 +113,29 @@ class ProductDefinition extends Model
     public function scopeWithIdentifier(Builder $query, CatalogIdentifierType $type, string $identifier): void
     {
         $query->where($type->column(), $identifier);
+    }
+
+    /**
+     * Definitions that own at least one unit with an exact IMEI or serial match.
+     *
+     * @param  Builder<ProductDefinition>  $query
+     * @param  list<string>  $values
+     */
+    public function scopeWithUnitIdentifier(Builder $query, IdentifierType $type, array $values): void
+    {
+        if ($values === []) {
+            $query->whereRaw('0 = 1');
+
+            return;
+        }
+
+        $query->whereExists(function ($identifiers) use ($type, $values): void {
+            $identifiers->selectRaw('1')
+                ->from('inventory_unit_identifiers')
+                ->whereColumn('inventory_unit_identifiers.product_definition_id', 'product_definitions.id')
+                ->where('type', $type->value)
+                ->whereIn('value', $values);
+        });
     }
 
     /**

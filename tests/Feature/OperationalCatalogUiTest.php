@@ -6,6 +6,7 @@ namespace Tests\Feature;
 
 use App\Actions\Inventory\RecordOpeningBalance;
 use App\Enums\TrackingMode;
+use App\Enums\UnitCondition;
 use App\Livewire\Backend\OperationalCatalog\CatalogSettings;
 use App\Livewire\Backend\OperationalCatalog\DefinitionsIndex;
 use App\Livewire\Backend\Suppliers\SuppliersIndex;
@@ -22,11 +23,13 @@ use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyExceptio
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Test;
+use Tests\Support\InteractsWithDeviceLifecycle;
 use Tests\Support\InteractsWithOperationalInventory;
 use Tests\TestCase;
 
 class OperationalCatalogUiTest extends TestCase
 {
+    use InteractsWithDeviceLifecycle;
     use InteractsWithOperationalInventory;
     use RefreshDatabase;
 
@@ -167,6 +170,13 @@ class OperationalCatalogUiTest extends TestCase
     {
         $cable = ProductDefinition::factory()->create(['name' => 'USB-C Cable', 'model' => 'A8866', 'sku' => 'ANK-1', 'barcode' => '0012345678905']);
         $charger = ProductDefinition::factory()->create(['name' => 'Wall Charger', 'model' => 'PD-20', 'sku' => 'ANK-10', 'barcode' => '12345678905']);
+        $phone = ProductDefinition::factory()->serialized()->create(['name' => 'Pixel 8']);
+        $otherPhone = ProductDefinition::factory()->usedDevice()->create(['name' => 'Used Pixel']);
+        $store = Store::factory()->create();
+        $imei = self::imei('35693803564380');
+
+        $this->registerDevice($this->owner, $store, $phone, null, ' SN-PIX-1 ', null, UnitCondition::NEW);
+        $this->registerDevice($this->owner, $store, $otherPhone, $imei, 'SN-USED-9', null, UnitCondition::B);
 
         $matches = fn (string $searchBy, string $search) => Livewire::actingAs($this->owner)
             ->test(DefinitionsIndex::class)
@@ -184,6 +194,13 @@ class OperationalCatalogUiTest extends TestCase
         $this->assertSame([], $matches('barcode', '12345678'));
         $this->assertSame([$charger->id], $matches('barcode', '12345678905'));
         $this->assertSame([], $matches('sku', 'A8866'));
+        $this->assertSame([$phone->id], $matches('serial', ' SN-PIX-1 '));
+        $this->assertSame([], $matches('serial', 'sn-pix-1'));
+        $this->assertSame([], $matches('serial', 'SN-PIX'));
+        $this->assertSame([$otherPhone->id], $matches('imei', $imei));
+        $this->assertSame([$otherPhone->id], $matches('imei', substr($imei, 0, 5).'-'.substr($imei, 5)));
+        $this->assertSame([], $matches('imei', 'SN-PIX-1'));
+        $this->assertSame([], $matches('serial', $imei));
     }
 
     #[Test]

@@ -25,6 +25,8 @@
                 <option value="name">{{ __('catalog.search.by_name') }}</option>
                 <option value="sku">{{ __('catalog.fields.sku') }}</option>
                 <option value="barcode">{{ __('catalog.fields.barcode') }}</option>
+                <option value="serial">{{ __('catalog.search.by_serial') }}</option>
+                <option value="imei">{{ __('catalog.search.by_imei') }}</option>
             </select>
         </div>
         <div class="flex-1">

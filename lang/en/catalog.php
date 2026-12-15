@@ -51,11 +51,13 @@ return [
     'search' => [
         'by' => 'Search by',
         'by_name' => 'Name or model',
+        'by_serial' => 'Serial number',
+        'by_imei' => 'IMEI',
         'name_label' => 'Name or model',
         'identifier_label' => 'Exact identifier',
         'name_placeholder' => 'e.g. USB-C cable',
         'identifier_placeholder' => 'Type or scan the full identifier',
-        'identifier_help' => 'Matches the identifier exactly, including leading zeros.',
+        'identifier_help' => 'Matches the identifier exactly, including leading zeros. Serial and IMEI find the product that owns that device.',
     ],
 
     'empty' => [

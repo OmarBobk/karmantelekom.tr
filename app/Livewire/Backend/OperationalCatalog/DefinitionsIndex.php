@@ -6,7 +6,9 @@ namespace App\Livewire\Backend\OperationalCatalog;
 
 use App\Actions\Catalog\GenerateInternalBarcode;
 use App\Actions\Catalog\SaveProductDefinition;
+use App\Actions\Inventory\FindUnitsByIdentifier;
 use App\Enums\CatalogIdentifierType;
+use App\Enums\IdentifierType;
 use App\Enums\TrackingMode;
 use App\Exceptions\Inventory\IdempotencyConflictException;
 use App\Livewire\Backend\Concerns\UsesOperationalLocale;
@@ -28,7 +30,13 @@ class DefinitionsIndex extends Component
     use UsesOperationalLocale;
     use WithPagination;
 
-    public const SEARCH_MODES = ['name', 'sku', 'barcode'];
+    public const SEARCH_MODES = ['name', 'sku', 'barcode', 'serial', 'imei'];
+
+    /** @var list<string> */
+    private const CATALOG_IDENTIFIER_MODES = ['sku', 'barcode'];
+
+    /** @var list<string> */
+    private const UNIT_IDENTIFIER_MODES = ['serial', 'imei'];
 
     public const BARCODE_REVEAL_DIALOG = 'catalog-barcode-reveal';
 
@@ -256,6 +264,18 @@ class DefinitionsIndex extends Component
             ->get(['id', 'name']);
     }
 
+    /**
+     * Exact unit-identifier candidates for the selected search mode.
+     *
+     * @return list<string>
+     */
+    private function unitIdentifierValues(string $searchBy, string $identifier): array
+    {
+        [$imeis, $serials] = FindUnitsByIdentifier::candidates($identifier);
+
+        return $searchBy === 'imei' ? $imeis : $serials;
+    }
+
     #[Layout('layouts.backend')]
     public function render(): View
     {
@@ -267,7 +287,17 @@ class DefinitionsIndex extends Component
         $definitions = ProductDefinition::query()
             ->with(['brand:id,name', 'category:id,name'])
             ->when($searchBy === 'name', fn ($query) => $query->search($this->search))
-            ->when($searchBy !== 'name' && $identifier !== null, fn ($query) => $query->withIdentifier(CatalogIdentifierType::from($searchBy), $identifier))
+            ->when(
+                in_array($searchBy, self::CATALOG_IDENTIFIER_MODES, true) && $identifier !== null,
+                fn ($query) => $query->withIdentifier(CatalogIdentifierType::from($searchBy), $identifier),
+            )
+            ->when(
+                in_array($searchBy, self::UNIT_IDENTIFIER_MODES, true) && $identifier !== null,
+                fn ($query) => $query->withUnitIdentifier(
+                    IdentifierType::from($searchBy),
+                    $this->unitIdentifierValues($searchBy, $identifier),
+                ),
+            )
             ->orderBy('name')
             ->paginate(25);
 
