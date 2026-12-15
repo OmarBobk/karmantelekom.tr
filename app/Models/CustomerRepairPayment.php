@@ -10,6 +10,8 @@ use App\Services\Purchasing\Money;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 use LogicException;
 
@@ -66,6 +68,39 @@ class CustomerRepairPayment extends Model
     public function amountMinor(): int
     {
         return Money::fromDecimal($this->amount);
+    }
+
+    /**
+     * The fee used by views and summaries: latest settlement correction, else the original amount.
+     */
+    public function effectiveAmountMinor(): int
+    {
+        $latest = $this->relationLoaded('latestSettlementCorrection')
+            ? $this->latestSettlementCorrection
+            : $this->latestSettlementCorrection()->first();
+
+        return $latest === null ? $this->amountMinor() : $latest->newAmountMinor();
+    }
+
+    public function effectiveAmountDecimal(): string
+    {
+        return Money::toDecimal($this->effectiveAmountMinor());
+    }
+
+    /**
+     * @return HasMany<CustomerRepairSettlementCorrection, $this>
+     */
+    public function settlementCorrections(): HasMany
+    {
+        return $this->hasMany(CustomerRepairSettlementCorrection::class);
+    }
+
+    /**
+     * @return HasOne<CustomerRepairSettlementCorrection, $this>
+     */
+    public function latestSettlementCorrection(): HasOne
+    {
+        return $this->hasOne(CustomerRepairSettlementCorrection::class)->latestOfMany();
     }
 
     /**

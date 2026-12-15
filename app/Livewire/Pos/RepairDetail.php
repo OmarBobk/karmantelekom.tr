@@ -6,6 +6,7 @@ namespace App\Livewire\Pos;
 
 use App\Actions\Repairs\CompleteCustomerRepairCosts;
 use App\Actions\Repairs\ConfirmCustomerRepairHandover;
+use App\Actions\Repairs\CorrectCustomerRepairSettlement;
 use App\Actions\Repairs\RecordRepairCardApproval;
 use App\Actions\Repairs\ResolveRepairTerminalPayment;
 use App\Actions\Repairs\SaveCustomerRepairContact;
@@ -116,6 +117,19 @@ class RepairDetail extends Component
 
     public string $voidNote = '';
 
+    public bool $editingSettlement = false;
+
+    public string $settlementPartsCost = '';
+
+    public string $settlementTechnicianCost = '';
+
+    public string $receivedAmount = '';
+
+    public string $correctionReason = '';
+
+    #[Locked]
+    public string $settlementRequestKey = '';
+
     public function mount(Store $store, CustomerRepair $repair): void
     {
         abort_unless($repair->store_id === $store->id, 404);
@@ -125,8 +139,77 @@ class RepairDetail extends Component
         $this->requestKey = (string) Str::uuid();
         $this->cashRequestKey = (string) Str::uuid();
         $this->terminalRequestKey = (string) Str::uuid();
+        $this->settlementRequestKey = (string) Str::uuid();
         $this->authorizePage();
         $this->syncFrom($repair);
+    }
+
+    public function editSettlement(): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store)->load('payment.latestSettlementCorrection');
+        $this->resetValidation();
+
+        if (! $this->canCorrectSettlement($repair)) {
+            $this->addError('status', __('pos.repairs.errors.settlement_owner_only'));
+
+            return;
+        }
+
+        $this->settlementPartsCost = $repair->parts_cost === null
+            ? ''
+            : LocalizedMoney::input($repair->partsCostMinor());
+        $this->settlementTechnicianCost = $repair->technician_cost === null
+            ? ''
+            : LocalizedMoney::input($repair->technicianCostMinor());
+        $this->receivedAmount = LocalizedMoney::input((int) $repair->payment?->effectiveAmountMinor());
+        $this->correctionReason = '';
+        $this->editingSettlement = true;
+    }
+
+    public function cancelSettlementEdit(): void
+    {
+        $this->authorizePage();
+        $this->resetValidation();
+        $this->editingSettlement = false;
+        $this->clearSettlementForm();
+    }
+
+    public function saveSettlement(CorrectCustomerRepairSettlement $correct): void
+    {
+        $store = $this->authorizePage();
+        $repair = $this->repair($store);
+        $this->resetValidation();
+
+        try {
+            $updated = $correct(
+                auth()->user(),
+                $store,
+                $repair,
+                $this->settlementPartsCost,
+                $this->settlementTechnicianCost,
+                $this->receivedAmount,
+                $this->correctionReason,
+                $this->settlementRequestKey,
+                $this->revision,
+            );
+        } catch (IdempotencyConflictException) {
+            throw ValidationException::withMessages(['correction_reason' => __('pos.repairs.errors.request_conflict')]);
+        } catch (ValidationException $exception) {
+            if (isset($exception->errors()['revision'])) {
+                $this->syncFrom($repair->fresh(['payment.latestSettlementCorrection']));
+                $this->editingSettlement = false;
+                $this->clearSettlementForm();
+            }
+
+            throw $exception;
+        }
+
+        $this->settlementRequestKey = (string) Str::uuid();
+        $this->editingSettlement = false;
+        $this->clearSettlementForm();
+        $this->syncFrom($updated);
+        $this->dispatch('notify', ['type' => 'success', 'message' => __('pos.repairs.settlement_corrected')]);
     }
 
     public function editContact(): void
@@ -539,6 +622,7 @@ class RepairDetail extends Component
             'readyBy:id,name',
             'closer:id,name',
             'payment.receiver:id,name',
+            'payment.latestSettlementCorrection.adjuster:id,name',
             'cardApproval',
             'terminalPaymentTerminal:id,label',
         ]);
@@ -579,6 +663,8 @@ class RepairDetail extends Component
                 && $this->displayedPaymentKey === $repair->terminal_payment_key,
             'canResolveTerminal' => auth()->user()->can('manageCashbox', $store),
             'canEditRepairDetails' => $this->canCorrectDetails($repair),
+            'canCorrectSettlement' => $this->canCorrectSettlement($repair),
+            'settlementPreviewProfitMinor' => $this->settlementPreviewProfitMinor($repair),
             'terminals' => $store->cardTerminals()->active()->orderBy('label')->get(['id', 'label']),
             'previewProfitMinor' => $repair->directProfitMinor($feeMinor ?? $repair->payment?->amountMinor()),
             ...$this->localeViewData(),
@@ -639,7 +725,7 @@ class RepairDetail extends Component
         }
 
         if ($repair->payment !== null) {
-            $this->finalFee = LocalizedMoney::input($repair->payment->amountMinor());
+            $this->finalFee = LocalizedMoney::input($repair->payment->effectiveAmountMinor());
             $this->method = $repair->payment->method->value;
         } elseif ($pendingIntakeId !== null) {
             $intakeAmount = CashIntake::query()->whereKey($pendingIntakeId)->value('amount');
@@ -728,6 +814,36 @@ class RepairDetail extends Component
         return $repair->isOpen() || (bool) auth()->user()?->hasRole('admin');
     }
 
+    private function canCorrectSettlement(CustomerRepair $repair): bool
+    {
+        return $repair->canCorrectSettlement() && (bool) auth()->user()?->hasRole('admin');
+    }
+
+    private function settlementPreviewProfitMinor(CustomerRepair $repair): ?int
+    {
+        if (! $this->editingSettlement) {
+            return $repair->directProfitMinor();
+        }
+
+        try {
+            $parts = Str::trim($this->settlementPartsCost) === ''
+                ? null
+                : LocalizedMoney::parse($this->settlementPartsCost, Money::MAX_TOTAL_AMOUNT, allowZero: true);
+            $technician = Str::trim($this->settlementTechnicianCost) === ''
+                ? null
+                : LocalizedMoney::parse($this->settlementTechnicianCost, Money::MAX_TOTAL_AMOUNT, allowZero: true);
+            $fee = Money::parse(LocalizedMoney::toCanonical($this->receivedAmount), Money::MAX_TOTAL_AMOUNT);
+        } catch (InvalidAmountException) {
+            return null;
+        }
+
+        if ($parts === null || $technician === null) {
+            return null;
+        }
+
+        return $fee - $parts - $technician;
+    }
+
     private function clearDetailsForm(): void
     {
         $this->phoneModel = '';
@@ -736,6 +852,14 @@ class RepairDetail extends Component
         $this->physicalCondition = '';
         $this->accessoriesReceived = '';
         $this->detailsEstimate = '';
+    }
+
+    private function clearSettlementForm(): void
+    {
+        $this->settlementPartsCost = '';
+        $this->settlementTechnicianCost = '';
+        $this->receivedAmount = '';
+        $this->correctionReason = '';
     }
 
     private function repair(Store $store): CustomerRepair

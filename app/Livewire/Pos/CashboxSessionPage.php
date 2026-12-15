@@ -53,6 +53,9 @@ class CashboxSessionPage extends Component
             'expectedClosing' => Money::fromDecimal($session->expected_closing),
             'countedClosing' => (int) $session->countedClosingMinor(),
             'closingDifference' => Money::fromDecimal($session->closing_difference),
+            'hasPostCloseCorrections' => $session->hasPostCloseCorrections(),
+            'correctedExpectedClosing' => $session->correctedExpectedMinor(),
+            'correctedClosingDifference' => $session->correctedClosingDifferenceMinor(),
             'movementCounts' => $session->movements()->toBase()->selectRaw('direction, count(*) as total')->groupBy('direction')->pluck('total', 'direction'),
             'inValue' => CashMovementDirection::IN->value,
             'movements' => $session->movements()
