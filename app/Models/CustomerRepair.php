@@ -154,7 +154,7 @@ class CustomerRepair extends Model
             return null;
         }
 
-        $fee = $feeMinor ?? $this->payment?->amountMinor();
+        $fee = $feeMinor ?? $this->payment?->effectiveAmountMinor();
 
         if ($fee === null) {
             return null;
@@ -171,6 +171,14 @@ class CustomerRepair extends Model
         return $this->status === CustomerRepairStatus::HANDED_OVER
             && $this->payment !== null
             && ($this->parts_cost === null || $this->technician_cost === null);
+    }
+
+    /**
+     * Paid handed-over jobs may receive an owner-only correction of recorded costs and fee.
+     */
+    public function canCorrectSettlement(): bool
+    {
+        return $this->status === CustomerRepairStatus::HANDED_OVER && $this->payment !== null;
     }
 
     public function isOpen(): bool

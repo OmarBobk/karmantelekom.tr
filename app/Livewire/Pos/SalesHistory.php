@@ -141,7 +141,7 @@ class SalesHistory extends Component
             } else {
                 $repairFiltered = $this->repairPaymentsQuery($store, $from, $to, $tender, $fromAt, $toAt);
                 $repairAggregate = (clone $repairFiltered)
-                    ->selectRaw('count(*) as aggregate_count, coalesce(sum(amount), 0) as aggregate_total')
+                    ->selectRaw('count(*) as aggregate_count, coalesce(sum(('.$this->effectiveRepairAmountSql().')), 0) as aggregate_total')
                     ->first();
                 $repairSummary = $repairAggregate === null ? null : [
                     'count' => (int) $repairAggregate->aggregate_count,
@@ -182,7 +182,12 @@ class SalesHistory extends Component
 
         return CustomerRepairPayment::query()
             ->visibleTo(auth()->user(), $store)
-            ->with(['repair:id,store_id,reference,customer_id', 'repair.customer:id,name,phone_normalized', 'receiver:id,name'])
+            ->with([
+                'repair:id,store_id,reference,customer_id',
+                'repair.customer:id,name,phone_normalized',
+                'receiver:id,name',
+                'latestSettlementCorrection',
+            ])
             ->when($term !== '', fn ($query) => $query->where(fn ($inner) => $inner
                 ->where('terminal_reference', $term)
                 ->orWhereHas('repair', fn ($repairs) => $repairs->where('reference', 'like', $like))))
@@ -207,6 +212,16 @@ class SalesHistory extends Component
             ->latest('received_at')
             ->latest('id')
             ->paginate(25, pageName: 'repairPage');
+    }
+
+    /**
+     * Latest settlement correction amount when present; otherwise the original payment amount.
+     */
+    private function effectiveRepairAmountSql(): string
+    {
+        return 'coalesce((select new_amount from customer_repair_settlement_corrections '
+            .'where customer_repair_payment_id = customer_repair_payments.id '
+            .'order by id desc limit 1), amount)';
     }
 
     /**

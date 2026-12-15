@@ -598,6 +598,15 @@ Customer-owned phones left at a branch for repair are a **separate** operational
 - The form is prefilled with the current values. Field and money checks reuse the intake and estimate rules, including IMEI leading zeros. Under the repair row lock the action re-checks `manage_customer_repairs` and branch scope, refuses a stale revision, writes only those fields plus the revision bump, and records an audit entry for the actor, timestamp, and each old/new value. Status, customer, payment, and recorded costs stay unchanged.
 - When the estimate changes, a final fee that was automatically prefilled from the previous estimate is refreshed to the new estimate. A manually entered fee is kept. An amount already bound to a pending cash intake, a started or approved card charge, or a recorded payment is kept.
 
+**Correct costs and collection (owner only; decided 2026-12-15):**
+
+- On a **paid, handed-over** repair, the owner may use **Correct costs and collection** (`تصحيح التكاليف والتحصيل`) to correct recorded parts cost, technician cost, and the amount actually received. The form is prefilled. A correction reason is required. Scope is data-entry correction of the amount originally received, not a new collection.
+- Under the repair and payment locks the action re-checks owner authority, branch scope, and revision; refuses an unchanged form; writes cost changes on the repair when needed; and always records an append-only settlement correction with old/new values, actor, and timestamp. Retry with the same request key returns the same correction.
+- The original `customer_repair_payments` row stays immutable. Views, direct profit, the repair list fee, and sales-history service totals use the latest corrected amount, still attributed to the original payment date.
+- **Cash.** A non-zero amount correction appends a cashbox movement (`repair_cash_correction_in` / `repair_cash_correction_out`) on the **original** session, dated as the original payment. The session’s stored closing snapshot stays unchanged; the closed-session page also shows the corrected expected balance and discrepancy when later corrections exist.
+- **Card.** The original terminal approval is unchanged. The verified correction is recorded on the settlement correction and audit log only (no cash movement).
+- Employees cannot use this action. Completing missing costs (§9.8 narrow exception) and editing device/estimate details stay separate.
+
 ---
 
 ## 10. Customers and Customer Debts
@@ -1278,7 +1287,7 @@ Cursor must not silently choose business rules for these areas.
 
 Decided in §11.6: multiple employees work under one owner-opened session, and each movement is attributed to its recorder. Opening and closing differences need a note and stay visible. Owner deposits and withdrawals are decided in §11.7, and read-only reconciliation in §11.8. Still open, and not implemented until approved:
 
-- Corrections of posted transactions: cash movements, expenses, supplier cash payouts, customer payments, and closed sessions. Today these records are append-only and final.
+- Corrections of posted transactions: cash movements, expenses, supplier cash payouts, customer payments, and closed sessions. Today these records are append-only and final, except the approved owner-only repair fee cash correction in §9.8, which appends a movement on the original session and preserves the closing snapshot.
 - Approval requirements for cashbox discrepancies. Today a difference needs only the owner's note.
 - Session handover procedures.
 

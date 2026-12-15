@@ -202,6 +202,37 @@ class CashboxSession extends Model
         return $this->openingCountedMinor() + $this->cashInMinor() - $this->cashOutMinor();
     }
 
+    /**
+     * Stored closing expected amount. Null while the session is still open.
+     */
+    public function expectedClosingMinor(): ?int
+    {
+        return $this->expected_closing === null ? null : Money::fromDecimal($this->expected_closing);
+    }
+
+    /**
+     * Expected cash after later append-only corrections on this session. For closed sessions the
+     * stored closing snapshot stays unchanged; this figure is the snapshot plus later movements.
+     */
+    public function correctedExpectedMinor(): int
+    {
+        return $this->expectedMinor();
+    }
+
+    public function correctedClosingDifferenceMinor(): ?int
+    {
+        $counted = $this->countedClosingMinor();
+
+        return $counted === null ? null : $counted - $this->correctedExpectedMinor();
+    }
+
+    public function hasPostCloseCorrections(): bool
+    {
+        $stored = $this->expectedClosingMinor();
+
+        return $stored !== null && $stored !== $this->correctedExpectedMinor();
+    }
+
     public function cashInMinor(): int
     {
         return Money::fromDecimal((string) $this->movements()->where('direction', CashMovementDirection::IN)->sum('amount'));

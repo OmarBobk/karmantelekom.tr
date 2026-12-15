@@ -42,6 +42,14 @@
                 <dt class="font-semibold text-gray-900">{{ __('pos.cashbox.columns.difference') }}</dt>
                 <dd dir="ltr" @class(['text-end text-lg font-bold tabular-nums', 'text-gray-900' => $closingDifference === 0, 'text-red-700' => $closingDifference !== 0])>{{ $signed($closingDifference) }} TRY</dd>
             </dl>
+            @if ($hasPostCloseCorrections)
+                <dl class="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-gray-100 pt-3 text-sm" data-corrected-closing>
+                    <dt class="text-gray-600">{{ __('pos.cashbox.reconciliation.corrected_expected') }}</dt>
+                    <dd dir="ltr" class="text-end tabular-nums">{{ LocalizedMoney::format($correctedExpectedClosing) }}</dd>
+                    <dt class="font-semibold text-gray-900">{{ __('pos.cashbox.reconciliation.corrected_difference') }}</dt>
+                    <dd dir="ltr" @class(['text-end text-lg font-bold tabular-nums', 'text-gray-900' => $correctedClosingDifference === 0, 'text-red-700' => $correctedClosingDifference !== 0])>{{ $signed((int) $correctedClosingDifference) }} TRY</dd>
+                </dl>
+            @endif
             @if ($session->closing_note)
                 <p class="mt-3 text-sm text-gray-700"><span class="font-medium">{{ __('pos.cashbox.closing_note') }}:</span> <span dir="auto">{{ $session->closing_note }}</span></p>
             @endif
